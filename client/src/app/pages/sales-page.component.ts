@@ -29,6 +29,15 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
     @if (noBrandData()) {
+      @if (monthOptions().length) {
+        <section class="controls month-controls">
+          <label class="filter-label" for="salesMonthEmpty">Report month</label>
+          <select id="salesMonthEmpty" class="styled-select" aria-label="Report month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
+            <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
+            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+          </select>
+        </section>
+      }
       <app-brand-no-data tab="sales" [brand]="ui.focusedBrand()" [canUpload]="canUpload()" />
     } @else {
     @if (brandChips().length && !ui.focusedBrand()) {
@@ -215,10 +224,10 @@ export class SalesPageComponent implements OnInit {
   readonly monthOptions = signal<SalesMonth[]>([]);
   /** The brand whose data the last successful load fetched. */
   private readonly loadedBrand = signal<string | null>(null);
-  /** A brand is picked, its data has loaded, and nothing is stored for it (no city rows, no products, no earlier months): the page shows the "no data" page instead of empty tables. */
+  /** A brand is picked, its data has loaded and the report being viewed (the latest upload, or the chosen month) has no city rows or products: the page shows the "no data" page instead of empty tables. Earlier months stay reachable through the month picker kept on that page. */
   readonly noBrandData = computed(() => {
     const brand = this.ui.focusedBrand();
-    return !!brand && this.loadedBrand() === brand && this.rows().length === 0 && this.feederProductRows().length === 0 && this.monthOptions().length === 0;
+    return !!brand && this.loadedBrand() === brand && this.rows().length === 0 && this.feederProductRows().length === 0;
   });
   readonly salesView = signal<SalesView | null>(null);
   private readonly latestPeriod = signal('');
@@ -495,6 +504,7 @@ export class SalesPageComponent implements OnInit {
       await this.api.clearSalesHistory(brand || undefined);
       this.ui.refreshLookups();
       this.undoStack = [];
+      this.selectedMonth.set('');
       await this.load();
       this.setStatus(brand ? `Sales data for ${brand} cleared.` : 'All sales data and history cleared.', 'success');
     } catch (error) { this.setStatus(this.message(error), 'error'); }
@@ -527,14 +537,9 @@ export class SalesPageComponent implements OnInit {
       // The month list first: a month this brand doesn't have falls back to the latest upload.
       this.monthOptions.set(await this.api.salesMonths(brand || undefined).then((r) => [...r.months].reverse(), () => this.monthOptions()));
       if (this.selectedMonth() && !this.monthOptions().some((m) => m.monthKey === this.selectedMonth())) this.selectedMonth.set('');
-      let month = this.selectedMonth();
-      let data = await this.api.cityPerformance(brand || undefined, month || undefined);
-      // The latest upload is gone (deleted) but earlier months remain for this brand: show the newest of them rather than an empty page.
-      if (brand && !month && !(data.cityRows || []).length && this.monthOptions().length) {
-        month = this.monthOptions()[0].monthKey;
-        this.selectedMonth.set(month);
-        data = await this.api.cityPerformance(brand, month);
-      }
+      // No auto-jump to an older month when the latest upload is gone: Clear must leave the page empty. Earlier months stay in the month picker.
+      const month = this.selectedMonth();
+      const data = await this.api.cityPerformance(brand || undefined, month || undefined);
       this.salesView.set(data.view ?? null);
       if (!month && data.view) this.latestPeriod.set(periodText(data.view.from, data.view.to));
       this.rows.set(data.cityRows || []);
