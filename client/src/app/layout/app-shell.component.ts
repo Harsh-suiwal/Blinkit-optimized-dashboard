@@ -17,7 +17,7 @@ import { UiStateService } from '../core/ui-state.service';
           <span class="brand-avatar" aria-hidden="true">{{ brandInitial() }}</span>
           <select id="brandFocusSelect" class="sidebar-focus-select" [ngModel]="ui.focusedBrand()" (ngModelChange)="ui.setBrand($event)">
             @if (auth.user()?.perms?.allBrands) { <option value="">All brands</option> }
-            @for (brand of visibleBrands(); track brand) { <option [value]="brand">{{ brand }}</option> }
+            @for (brand of selectableBrands(); track brand) { <option [value]="brand">{{ brand }}</option> }
           </select>
           @if (ui.focusedBrand() && auth.can('deleteData')) {
             <!-- Admins only: takes you to the Uploads page with the "Delete brand" confirmation open for this brand. Nothing is deleted by this click. -->
@@ -113,6 +113,19 @@ export class AppShellComponent implements OnInit {
     const mine = this.auth.user()?.brands;
     if (!mine) return this.brands();
     return this.brands().filter((b) => mine.some((m) => m.toLowerCase() === b.toLowerCase()));
+  });
+
+  /**
+   * The dropdown's brands: visibleBrands plus the brand currently picked, even when it has no data left (so deleting a report never
+   * blanks the picker). A restricted account only ever gets one of its own brands added.
+   */
+  readonly selectableBrands = computed(() => {
+    const list = this.visibleBrands();
+    const current = this.ui.focusedBrand();
+    if (!current || list.some((b) => b.toLowerCase() === current.toLowerCase())) return list;
+    const mine = this.auth.user()?.brands;
+    if (mine && !mine.some((b) => b.toLowerCase() === current.toLowerCase())) return list;
+    return [...list, current].sort((a, b) => a.localeCompare(b));
   });
 
   /** True for a restricted account with no brands ticked. False while the account is still loading. */

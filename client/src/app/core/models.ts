@@ -712,7 +712,20 @@ export interface ReportWeekday {
   winners: string[]; priorities: string[]; winnerShare: { spend: number; units: number }; priorityShare: { spend: number; units: number };
 }
 export interface ReportFunnel { impressions: number; atc: number; units: number; spend: number; atcRatePct: number | null; unitsPerAtcPct: number | null; spendPerAtc: number | null; spendPerUnit: number | null; }
-export interface ReportKeyword { keyword: string; spend: number; units: number; sales: number; roas: number | null; impressions: number; decision: string; tone: 'red' | 'amber' | 'grey'; evidence: string; signal: string; action: string; }
+export type KeywordVerdict = 'good' | 'tweak' | 'bad' | 'early';
+export interface ReportKeyword {
+  keyword: string; spend: number; units: number; sales: number; roas: number | null; impressions: number;
+  verdict: KeywordVerdict; decision: string; tone: 'green' | 'red' | 'amber' | 'grey'; evidence: string; signal: string; action: string;
+  campaigns: string[]; campaignCount: number; matchTypes: string[];
+}
+/** One verdict group: count, spend and sales cover every keyword in it; `items` are the biggest spenders (at most 8). */
+export interface ReportKeywordGroup { count: number; spend: number; units: number; sales: number; roas: number | null; sharePct: number; items: ReportKeyword[]; }
+/** `rules` come from parser/keywordVerdict.js, the one place the benchmark (for example 2.7x) is set. */
+export interface ReportKeywords {
+  total: number; spend: number;
+  rules: { targetRoas: number; stopRoas: number; minSpend: number; minSales: number };
+  groups: Record<KeywordVerdict, ReportKeywordGroup>;
+}
 export interface ReportStock { products: { name: string; stock: number; sold30: number; lowOrOut: number; rows: number }[]; totals: { stock: number; sold30: number; listings: number; lowOrOut: number; products: number }; }
 export interface ReportProfit {
   months: { label: string; partial: boolean; netSales: number | null; productCost: number | null; fees: number | null; adSpend: number; otherCosts: number; totalCosts: number | null; profit: number | null; marginPct: number | null; roiPct: number | null; adDataMissing: boolean }[];
@@ -739,7 +752,7 @@ export interface ReportListing {
 export interface BrandReport {
   brand: string; generatedOn: string; availableMonths: ReportMonthRef[]; selectedMonths: string[];
   sales: ReportSales | null; ads: ReportAds | null; weekday: ReportWeekday | null; funnel: ReportFunnel | null;
-  keywords: { list: ReportKeyword[]; total: number } | null; stock: ReportStock | null; profit: ReportProfit | null; listing: ReportListing | null;
+  keywords: ReportKeywords | null; stock: ReportStock | null; profit: ReportProfit | null; listing: ReportListing | null;
   coverage: { sales: { from: string; to: string } | null; ads: { label: string; from: string; to: string }[]; adDays: number };
   insights: {
     decisions: string[]; management: { continue: string[]; optimize: string[]; restrict: string[]; fix: string[]; measure: string[] };

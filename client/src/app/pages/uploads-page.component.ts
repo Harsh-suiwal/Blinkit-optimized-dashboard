@@ -190,7 +190,6 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
         r.typed ? 'the typed data (COGS)' : '',
       ].filter(Boolean);
       this.setStatus(parts.length ? `Removed ${brand}: ${parts.join(', ')}.` : `No data was found for ${brand}.`, 'success');
-      if (this.ui.focusedBrand().toLowerCase() === brand.toLowerCase()) this.ui.setBrand('');
       this.wipeBrand.set('');
       this.ui.refreshLookups();
       await this.loadOverview();

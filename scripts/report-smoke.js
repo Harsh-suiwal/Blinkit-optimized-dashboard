@@ -75,13 +75,51 @@ assert.deepStrictEqual([oct.spend, oct.units, oct.roas, oct.days], [900, 2, 0.16
 assert.strictEqual(a.change.roas, -23.8); assert.strictEqual(a.change.spend, -55);
 assert.strictEqual(sep.campaigns[2].status.startsWith('Ended') || sep.campaigns[2].status === 'Active', true);
 
-// Keywords: zero-sale spend is flagged, the best ROAS gets a controlled test
-const kws = rep.keywords.list;
+// Keywords: each gets one verdict from parser/keywordVerdict.js (good / tweak / bad / early).
+// The hand-made rows: both keywords return far less than the 1.0x stop line, so both are bad, biggest spend first.
+const kwg = rep.keywords.groups;
+assert.deepStrictEqual(rep.keywords.rules, { targetRoas: 2.7, stopRoas: 1, minSpend: 100, minSales: 2 });
+assert.deepStrictEqual([kwg.good.count, kwg.tweak.count, kwg.bad.count, kwg.early.count], [0, 0, 2, 0]);
+assert.strictEqual(rep.keywords.total, 2);
+assert.strictEqual(rep.keywords.spend, 2800);
+assert.deepStrictEqual([kwg.bad.spend, kwg.bad.sharePct, kwg.bad.units], [2800, 100, 5]);
+const kws = kwg.bad.items;
 const kw = (name) => kws.find((k) => k.keyword === name);
 assert.strictEqual(kws[0].keyword, 'kw alpha');                              // biggest spend first
-assert.strictEqual(kw('kw alpha').decision, 'Controlled test');                // best ROAS with sales
-assert.strictEqual(kw('kw beta').decision === 'Reduce expenditure' || kw('kw beta').decision === 'Test lower bid', true);
+assert.deepStrictEqual([kw('kw alpha').verdict, kw('kw alpha').decision, kw('kw alpha').tone], ['bad', 'Stop', 'red']);
+assert.deepStrictEqual([kw('kw beta').verdict, kw('kw beta').signal], ['bad', '1 sold at 0.05x ROAS, below 1.0x']);
 assert.strictEqual(kw('kw alpha').evidence, 'Low to medium');
+assert.deepStrictEqual(kw('kw alpha').campaigns, ['Top Performing', 'Second']); // the campaigns it runs in, biggest spend first
+assert.strictEqual(kw('kw alpha').campaignCount, 2);
+
+// One keyword in each group, plus match types and the shared-out insights
+const withType = (r, matchType) => ({ ...r, matchType });
+const kwRows = [
+  withType(row('2026-09', '2026-09-05', 'k1', 'Brand Exact', PB, 'kw good', 400, 1300, 5, 4000, 8), 'EXACT'),
+  withType(row('2026-09', '2026-09-06', 'k2', 'Category Broad', PB, 'kw close', 500, 900, 4, 5000, 6), 'BROAD'),
+  withType(row('2026-09', '2026-09-07', 'k2', 'Category Broad', PB, 'kw promising', 200, 700, 1, 900, 2), 'BROAD'),
+  withType(row('2026-09', '2026-09-08', 'k3', 'Discovery', PB, 'kw waste', 300, 0, 0, 2500, 0), 'PHRASE'),
+  withType(row('2026-09', '2026-09-09', 'k3', 'Discovery', PB, 'kw new', 40, 200, 2, 300, 1), 'PHRASE'),
+  row('2026-09', '2026-09-10', 'k4', 'Recs', RC, '', 90, 0, 0, 500, 0),
+];
+const repKw = buildBrandReport({ ...base, campaignRows: kwRows, monthKeys: ['2026-09'] });
+const g = repKw.keywords.groups;
+assert.deepStrictEqual([g.good.count, g.tweak.count, g.bad.count, g.early.count], [1, 2, 1, 1]);
+assert.strictEqual(g.good.items[0].keyword, 'kw good');
+assert.deepStrictEqual([g.good.items[0].roas, g.good.items[0].tone, g.good.items[0].decision], [3.25, 'green', 'Good']);
+assert.deepStrictEqual(g.good.items[0].matchTypes, ['EXACT']);
+assert.deepStrictEqual(g.tweak.items.map((k) => [k.keyword, k.decision]), [['kw close', 'Tweak'], ['kw promising', 'Promising']]);
+assert.strictEqual(g.bad.items[0].keyword, 'kw waste');
+assert.strictEqual(g.bad.items[0].signal, '₹300 spent, no sales');
+assert.strictEqual(g.early.items[0].keyword, 'kw new');
+assert.strictEqual(g.early.items[0].tone, 'grey');
+assert.strictEqual(repKw.keywords.total, 5);                                  // the recommendation-ad row has no keyword
+assert.strictEqual(repKw.keywords.spend, 1440);
+assert.deepStrictEqual([g.bad.spend, g.bad.sharePct, g.good.sharePct], [300, 20.8, 27.8]);
+assert.strictEqual(g.good.roas, 3.25);
+assert.ok(repKw.insights.management.restrict.some((t) => t.includes('"kw waste"') && t.includes('1.0x')));
+assert.ok(repKw.insights.management.optimize.some((t) => t.includes('"kw close"')));
+assert.ok(repKw.insights.management.continue.some((t) => t.includes('"kw good"') && t.includes('2.7x')));
 
 // Weekday and funnel: a 14-day pattern, Mon/Tue/Fri spend and never sell
 const days = [];
@@ -132,6 +170,6 @@ assert.strictEqual(withProfit.profit.products[0].marginPct, 40);
 assert.ok(rep.insights.trajectory.includes('16.1% above'));
 assert.ok(rep.insights.concentration.includes('Demo Alpha + Demo Beta'));
 assert.ok(rep.insights.decisions.length >= 2 && rep.insights.decisions.length <= 3);
-assert.deepStrictEqual(buildBrandReport({ ...base, slots: [], campaignRows: [] }).available, { sales: false, trajectory: false, concentration: false, ads: false, efficiency: false, weekday: false, funnel: false, keywords: false, stock: false, profit: false });
+assert.deepStrictEqual(buildBrandReport({ ...base, slots: [], campaignRows: [] }).available, { sales: false, trajectory: false, concentration: false, ads: false, efficiency: false, weekday: false, funnel: false, keywords: false, stock: false, profit: false, listing: false });
 
 console.log('report smoke test passed');

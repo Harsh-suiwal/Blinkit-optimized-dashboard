@@ -7,6 +7,7 @@ import { byProductThenWarehouse, stockTotals } from '../core/inventory-totals';
 import { BrandUpload, InventorySummary, ProductRow } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
+import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
 
 const HIDDEN_FEEDERS_KEY = 'blinkitHiddenFeeders';
@@ -56,7 +57,7 @@ function readHiddenFeeders(): string[] {
 
 @Component({
   selector: 'app-inventory-page',
-  imports: [FormsModule, BrandFilterComponent, ClearDataDialogComponent],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent],
   template: `
     <header class="topbar topbar-static">
       <div class="topbar-left"><div><h1>Stock</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
@@ -69,6 +70,9 @@ function readHiddenFeeders(): string[] {
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
 
+    @if (noBrandData()) {
+      <app-brand-no-data tab="stock" [brand]="ui.focusedBrand()" [canUpload]="canUpload()" />
+    } @else {
     @if (brandChips().length && !ui.focusedBrand()) {
       <section class="brand-bar"><app-brand-filter unit="units" [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
     }
@@ -189,6 +193,7 @@ function readHiddenFeeders(): string[] {
       </table>
       @if (!displayedRows().length) { <p class="muted">{{ emptyMessage() }}</p> }
     </section>
+    }
     @if (surgeMenu(); as m) {
       <div class="ad-menu" role="menu" [style.left.px]="m.x" [style.top.px]="m.y" (click)="$event.stopPropagation()" (contextmenu)="$event.preventDefault(); $event.stopPropagation()">
         <div class="ad-menu-title">Surge</div>
@@ -209,6 +214,13 @@ export class InventoryPageComponent implements OnInit {
   readonly auth = inject(AuthService);
   readonly ui = inject(UiStateService);
   readonly rows = signal<ProductRow[]>([]);
+  /** True once the stock report has loaded at least once. */
+  private readonly loaded = signal(false);
+  /** A brand is picked and the loaded stock report holds no row for it: the page shows the "no data" page instead of empty cards and tables. */
+  readonly noBrandData = computed(() => {
+    const brand = this.ui.focusedBrand().toLowerCase();
+    return !!brand && this.loaded() && !this.rows().some((row) => brandFor(row).toLowerCase() === brand);
+  });
   readonly clearOpen = signal(false);
   /** The "Also reset the 45/60-day history" tick in the Clear Data dialog. */
   readonly resetHistory = signal(false);
@@ -447,8 +459,6 @@ export class InventoryPageComponent implements OnInit {
     this.resetHistory.set(false);
     try {
       await this.api.clearInventory(brand || undefined, resetHistory);
-      if (brand && this.ui.focusedBrand().toLowerCase() === brand.toLowerCase()) this.ui.setBrand('');
-      if (!brand) this.ui.setBrand('');
       this.ui.refreshLookups();
       this.undoStack = [];
       await this.load();
@@ -506,6 +516,7 @@ export class InventoryPageComponent implements OnInit {
       this.rows.set(data.rows || []);
       this.brandUploads.set(data.brandUploads || {});
       this.lastDate.set(data.date);
+      this.loaded.set(true);
     } catch (error) {
       if (seq === this.loadSeq) this.setStatus(this.message(error), 'error');
       return;

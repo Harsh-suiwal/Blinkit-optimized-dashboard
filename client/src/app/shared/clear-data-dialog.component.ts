@@ -10,7 +10,7 @@ import { Component, HostListener, OnInit, computed, input, output, signal } from
         <label class="filter-label" for="clearBrandSelect">Which brand?</label>
         <select id="clearBrandSelect" [value]="choice()" (change)="choice.set(selectValue($event))">
           <option value="" [selected]="choice() === ''">All brands</option>
-          @for (brand of brands(); track brand) { <option [value]="brand" [selected]="brand === choice()">{{ brand }}</option> }
+          @for (brand of options(); track brand) { <option [value]="brand" [selected]="brand === choice()">{{ brand }}</option> }
         </select>
         @if (extraLabel()) {
           <label class="dialog-check"><input type="checkbox" [checked]="extra()" (change)="setExtra($event)"> <span>{{ extraLabel() }}</span></label>
@@ -41,6 +41,12 @@ export class ClearDataDialogComponent implements OnInit {
   readonly confirm = output<string>();
   readonly cancel = output<void>();
   readonly choice = signal('');
+  /** The brands to choose from, plus the brand to preselect when it has no data left, so it is never swapped for "All brands". */
+  readonly options = computed(() => {
+    const list = this.brands();
+    const wanted = this.initialBrand().trim();
+    return wanted && !list.some((brand) => brand.toLowerCase() === wanted.toLowerCase()) ? [...list, wanted] : list;
+  });
   readonly warning = computed(() => {
     const target = this.choice() ? `for ${this.choice()} only. Other brands are kept.` : 'for ALL brands.';
     return `This permanently deletes ${this.scope()} data ${target} ${this.note()} This cannot be undone.`.replace('  ', ' ');
@@ -48,7 +54,7 @@ export class ClearDataDialogComponent implements OnInit {
 
   ngOnInit() {
     const wanted = this.initialBrand().toLowerCase();
-    this.choice.set(this.brands().find((brand) => brand.toLowerCase() === wanted) ?? '');
+    this.choice.set(this.options().find((brand) => brand.toLowerCase() === wanted) ?? '');
   }
 
   selectValue(event: Event) { return (event.target as HTMLSelectElement).value; }

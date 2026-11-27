@@ -10,6 +10,7 @@ import {
 } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
+import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
 
 /** One campaign (by name) waiting for a brand; detail lists the sheet(s) and ID(s) it appears under. */
@@ -30,7 +31,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
 
 @Component({
   selector: 'app-campaign-page',
-  imports: [FormsModule, BrandFilterComponent, ClearDataDialogComponent],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
@@ -64,6 +65,9 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       </section>
     }
 
+    @if (noBrandData()) {
+      <app-brand-no-data tab="advertising" [brand]="ui.focusedBrand()" [canUpload]="canUpload()" />
+    } @else {
     <section class="controls campaign-controls">
       <label class="filter-label" for="periodSelect">Period</label>
       <select id="periodSelect" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
@@ -207,6 +211,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     }
 
 
+    }
     @if (menu(); as m) {
       <div class="ad-menu" role="menu" [style.left.px]="m.x" [style.top.px]="m.y" (click)="$event.stopPropagation()" (contextmenu)="$event.preventDefault(); $event.stopPropagation()">
         @if (m.kind === 'left') {
@@ -273,6 +278,14 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
   readonly clearOpen = signal(false);
   readonly periods = signal<CampaignPeriod[]>([]);
   readonly selectedPeriod = signal('');
+  /** What the last load found for the picked brand: does it have campaign data in any period or sheet type? */
+  private readonly brandScan = signal<{ brand: string; hasData: boolean } | null>(null);
+  /** A brand is picked and it has no campaign data anywhere: the page shows the "no data" page instead of empty cards and tables. */
+  readonly noBrandData = computed(() => {
+    const brand = this.ui.focusedBrand();
+    const scan = this.brandScan();
+    return !!brand && !!scan && scan.brand === brand && !scan.hasData;
+  });
   readonly sheetType = signal<CampaignSheetFilter>('ALL');
   readonly query = signal('');
   readonly lastUpdated = signal('No campaign report uploaded yet');
@@ -656,8 +669,8 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     return daily.map((d, i) => `${((i / (daily.length - 1)) * 300).toFixed(1)},${(66 - (d[key] / max) * 62).toFixed(1)}`).join(' ');
   }
 
-  async changePeriod(periodKey: string) { this.collapse(); await this.load(periodKey); }
-  async changeSheetType(type: CampaignSheetFilter) { this.sheetType.set(type); this.collapse(); await this.load(this.selectedPeriod() || undefined); }
+  async changePeriod(periodKey: string) { this.collapse(); await this.load(periodKey, false); }
+  async changeSheetType(type: CampaignSheetFilter) { this.sheetType.set(type); this.collapse(); await this.load(this.selectedPeriod() || undefined, false); }
 
   async toggleExpand(row: CampaignRow) {
     const key = this.rowKey(row);
@@ -801,7 +814,6 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     this.clearOpen.set(false);
     try {
       await this.api.clearCampaignData(brand || undefined);
-      if (!brand || this.ui.focusedBrand().toLowerCase() === brand.toLowerCase()) this.ui.setBrand('');
       this.ui.refreshLookups();
       this.undoStack = [];
       this.collapse();
@@ -844,7 +856,12 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     } catch (error) { this.setStatus(this.message(error), 'error'); }
   }
 
-  private async load(periodKey?: string) {
+  /**
+   * `scan` (the default) also answers, when a brand is picked and nothing shows, whether that brand has campaign data in ANY
+   * period or sheet type: if it does, the newest such period is shown; if not, `noBrandData` turns on. The period and sheet
+   * pickers pass false, because the person chose what to look at.
+   */
+  private async load(periodKey?: string, scan = true) {
     try {
       const data = await this.api.campaignData(periodKey, this.ui.focusedBrand(), this.sheetType());
       this.periods.set(data.periods || []);
@@ -856,7 +873,29 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
       this.allBrands.set(data.allBrands || []);
       this.knownBrands.set((await this.api.brandNames()).brands);
       this.lastUpdated.set(data.date ? `Last updated: ${data.date}` : 'No campaign report uploaded yet');
+      if (scan) {
+        const brand = this.ui.focusedBrand();
+        if (!brand) this.brandScan.set(null);
+        else if (this.rows().length) this.brandScan.set({ brand, hasData: true });
+        else {
+          const found = await this.findBrandData(data.periods || []);
+          this.brandScan.set({ brand, hasData: found !== null });
+          if (found !== null && found !== this.selectedPeriod()) await this.load(found, false);
+        }
+      }
     } catch (error) { this.setStatus(this.message(error), 'error'); }
+  }
+
+  /** The newest period (the one on screen first) in which the picked brand has campaigns, in any sheet type; null when it has none at all. */
+  private async findBrandData(periods: CampaignPeriod[]): Promise<string | null> {
+    const brand = this.ui.focusedBrand();
+    const shown = this.selectedPeriod();
+    const keys = [shown, ...periods.map((period) => period.periodKey).sort().reverse().filter((key) => key !== shown)].filter(Boolean);
+    for (const key of keys) {
+      const data = await this.api.campaignData(key, brand, 'ALL');
+      if (data.campaigns?.length) return key;
+    }
+    return null;
   }
 
   /** KPI totals over the rows on screen. Sums are additive; ratios are recomputed, never averaged. */

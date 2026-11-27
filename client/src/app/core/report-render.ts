@@ -1,4 +1,4 @@
-import { BrandReport, ReportAdsMonth, ReportKeyword } from './models';
+import { BrandReport, ReportAdsMonth, ReportKeyword, ReportKeywordGroup } from './models';
 
 /** Optional facts the app cannot know. Every one can be left empty: its slide or tile then simply does not appear. */
 export interface ReportInputs {
@@ -526,14 +526,60 @@ function funnelSlide(c: Ctx): SlideFn {
   };
 }
 
+/** 2.7 -> "2.7x", 3 -> "3.0x", 2.75 -> "2.75x". The benchmark itself is set in parser/keywordVerdict.js and arrives in `keywords.rules`. */
+const xText = (n: number): string => `${Math.round(n * 10) / 10 === n ? n.toFixed(1) : n.toFixed(2)}x`;
+const countOf = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The small grey line under a keyword: its campaigns and match types. */
+function keywordWhere(k: ReportKeyword, max: number): string {
+  const more = k.campaignCount > k.campaigns.length ? ` +${k.campaignCount - k.campaigns.length} more` : '';
+  const types = k.matchTypes.length ? ` · ${k.matchTypes.join(', ')}` : '';
+  return short(`${k.campaigns.join(', ')}${more}${types}`, max);
+}
+const keywordCell = (k: ReportKeyword, keywordMax = 30, whereMax = 44): string =>
+  `<b>${esc(short(k.keyword, keywordMax))}</b><div class="sub">${esc(keywordWhere(k, whereMax))}</div>`;
+
 function keywordsSlide(c: Ctx): SlideFn {
   return (n) => {
-    const k = c.d.keywords!; const list: ReportKeyword[] = k.list.slice(0, 7);
-    const test = list.filter((x) => x.tone === 'amber').length; const restrict = list.filter((x) => x.tone === 'red').length;
-    const rows = list.map((x, i) => [`${i + 1}`, `<b>${esc(short(x.keyword, 30))}</b>`, `<span class="dc ${x.tone}">${esc(x.decision)}</span>`, esc(x.signal), esc(x.evidence), esc(x.action)]);
-    return frame(c, n, 'KEYWORD RANKING AND DECISIONS', `${test ? `${test} keyword${test === 1 ? '' : 's'} merit${test === 1 ? 's' : ''} a controlled test` : 'No keyword stands out yet'}${restrict ? `; ${restrict} should be restricted until clicks, spend and relevance are known` : '; clicks and relevance are still unknown'}`,
-      `<div class="rs-body">${table(['#', 'Keyword', 'Decision', 'Reported signal', 'Evidence strength', 'Next action'], rows, { numFrom: 99, widths: '4%,20%,16%,20%,14%,26%' })}${panel('', `<p class="rp-p"><b>Guardrails:</b> one sale is a signal, not proof; zero sales without click and sample-size context does not prove a term unviable. Clicks and keyword-to-product mapping were not supplied. The decisions above are suggested by simple rules on spend and ROAS only.</p>`, 'pink')}</div>`,
-      `Source: daily campaign rows with a keyword (${k.total} keyword${k.total === 1 ? '' : 's'} in total; the top ${list.length} by spend are shown).`);
+    const k = c.d.keywords!; const { good, tweak, bad, early } = k.groups; const r = k.rules;
+    const target = xText(r.targetRoas); const stop = xText(r.stopRoas); const minSpend = inr(r.minSpend);
+    const goodPart = good.count ? `${countOf(good.count, 'keyword is', 'keywords are')} at or above the ${target} target` : `No keyword is at the ${target} target yet`;
+    const badPart = bad.count ? `${bad.count} below ${stop} or without sales took ${inr(bad.spend)} (${bad.sharePct}% of keyword spend)` : `none is below ${stop} or without sales`;
+    const tile = (label: string, g: ReportKeywordGroup, tone: Tone, rule: string): string =>
+      `<div class="rk"><div class="rk-h">${esc(label)}</div><div class="rk-v ${tone}">${g.count}</div><div class="rk-l">${inr(g.spend)} spend (${g.sharePct}%)</div><div class="rk-s">${esc(rule)}</div></div>`;
+    const listed = (items: ReportKeyword[]): ReportKeyword[] => items.slice(0, 5);
+    const block = (heading: string, g: ReportKeywordGroup, roasClass: string, next: string, tone: 'soft' | 'pink'): string => {
+      const items = listed(g.items);
+      const rows = items.map((x) => [keywordCell(x), inr(x.spend), num(x.units), `<span class="${roasClass}">${roasText(x.roas)}</span>`]);
+      return `<div><div class="rs-sub">${esc(heading)}${g.count > items.length ? ` (top ${items.length} of ${g.count} by spend)` : ''}</div>`
+        + `${items.length ? table(['Keyword', 'Spend', 'Units', 'ROAS'], rows, { numFrom: 1, widths: '46%,18%,14%,22%' }) : panel('', '<p class="rp-p">No keyword in this group yet.</p>')}`
+        + `${items.length ? panel('', `<p class="rp-p"><b>Next step:</b> ${esc(next)}</p>`, tone) : ''}</div>`;
+    };
+    return frame(c, n, 'KEYWORD SCORECARD: GOOD AND BAD KEYWORDS', `${goodPart}; ${badPart}`,
+      `<div class="rs-body"><div class="rgrid g4 compact">${tile(`GOOD, ${target} OR MORE`, good, 'good', `${r.minSales}+ units sold`)}${tile('NEEDS A TWEAK', tweak, 'amber', `between ${stop} and ${target}`)}${tile('BAD, STOP', bad, 'bad', `below ${stop}, or no sales`)}${tile('TOO EARLY', early, '', `under ${minSpend} spend`)}</div>`
+      + `<div class="two">${block('Good keywords', good, 'gd', 'Move to exact match and raise the bid step by step, while the product stays in stock.', 'soft')}${block('Bad keywords', bad, 'bd', 'Pause, or add as a negative keyword. Revisit only if the price, listing or stock changes.', 'pink')}</div></div>`,
+      `Source: daily campaign rows with a keyword (${countOf(k.total, 'keyword', 'keywords')}, ${inr(k.spend)} spend, all selected months). Good: ROAS ${target}+ with ${r.minSales}+ units. Bad: below ${stop}, or no sales once spend reaches ${minSpend}. Under ${minSpend} spend: too early to judge.`);
+  };
+}
+
+function keywordsTweakSlide(c: Ctx): SlideFn {
+  return (n) => {
+    const k = c.d.keywords!; const { tweak, early } = k.groups; const r = k.rules;
+    const target = xText(r.targetRoas); const stop = xText(r.stopRoas); const minSpend = inr(r.minSpend);
+    const tweakItems = tweak.items.slice(0, 6); const earlyItems = early.items.slice(0, 6);
+    const gap = (x: ReportKeyword): string => (x.roas !== null && x.roas >= r.targetRoas ? `needs ${r.minSales}+ sales` : `${(r.targetRoas - (x.roas ?? 0)).toFixed(2)}x short`);
+    const tweakRows = tweakItems.map((x) => [keywordCell(x, 26, 34), inr(x.spend), num(x.units), roasText(x.roas), gap(x)]);
+    const earlyRows = earlyItems.map((x) => [keywordCell(x), inr(x.spend), num(x.units)]);
+    const more = (g: ReportKeywordGroup, shown: number): string => (g.count > shown ? ` (top ${shown} of ${g.count} by spend)` : '');
+    return frame(c, n, 'KEYWORDS TO TWEAK, AND KEYWORDS STILL TOO EARLY TO JUDGE',
+      `${tweak.count ? `${countOf(tweak.count, 'keyword sits', 'keywords sit')} between ${stop} and ${target}` : `No keyword sits between ${stop} and ${target}`}; ${early.count ? `${early.count} ${early.count === 1 ? 'has' : 'have'} not yet spent ${minSpend}` : `all have spent at least ${minSpend}`}`,
+      `<div class="rs-body two"><div><div class="rs-sub">Needs a tweak${esc(more(tweak, tweakItems.length))}</div>`
+      + `${tweakItems.length ? table(['Keyword', 'Spend', 'Units', 'ROAS', 'To target'], tweakRows, { numFrom: 1, widths: '40%,14%,10%,14%,22%' }) : panel('', '<p class="rp-p">No keyword in this group.</p>')}`
+      + `${panel('', `<p class="rp-p"><b>Next step:</b> lower the bid a little, then check match type and position. Re-read after about a week of data.</p>`)}</div>`
+      + `<div><div class="rs-sub">Too early to judge${esc(more(early, earlyItems.length))}</div>`
+      + `${earlyItems.length ? table(['Keyword', 'Spend', 'Units'], earlyRows, { numFrom: 1, widths: '56%,22%,22%' }) : panel('', '<p class="rp-p">No keyword in this group.</p>')}`
+      + `${panel('', `<p class="rp-p"><b>Guardrails:</b> ROAS is attributed revenue ÷ spend, before product costs, and ${esc(target)} is a benchmark, not this brand's break-even. Clicks are not in the data, so a ${esc(minSpend)} minimum spend stands in for sample size. One or two sales is a signal, not proof.</p>`, 'pink')}</div></div>`,
+      `Source: daily campaign rows with a keyword (${countOf(k.total, 'keyword', 'keywords')}, ${inr(k.spend)} spend, all selected months).`);
   };
 }
 
@@ -634,7 +680,7 @@ function appendixSlide(c: Ctx): SlideFn {
     if (d.listing) rows.push(['Listing prices and commission', 'Typed in the Listing table', `${d.listing.rows.length} product${d.listing.rows.length === 1 ? '' : 's'}`]);
     return frame(c, n, 'APPENDIX: DATA COVERAGE, DEFINITIONS AND LIMITATIONS', 'Every figure comes from uploaded reports; here is what each covers and how the measures are defined',
       `<div class="rs-body two"><div>${table(['Dataset', 'Covers', 'Note'], rows, { numFrom: 99, widths: '34%,26%,40%' })}${panel('', `<p class="rp-p"><b>Not added together:</b> product sales, advertising and stock come from different reports with different windows; each is shown on its own basis.</p>`, 'warm')}</div>`
-      + `<div>${panel('Definitions and limitations', `<ul class="rul"><li><b>ROAS:</b> attributed revenue ÷ ad spend; below 1.0x means attributed revenue is under spend, before costs.</li><li><b>Spend per attributed unit:</b> spend ÷ reported attributed units; not necessarily the true acquisition cost.</li><li><b>Run-rate:</b> units so far ÷ days so far × days in the month; a straight line, not a forecast.</li><li><b>Break-even ROAS:</b> ≈ 1 ÷ contribution margin before ads.</li><li><b>Spend per 1,000 impressions:</b> derived (spend ÷ impressions × 1,000).</li><li><b>Limits:</b> attribution is not incrementality. Clicks, CTR, CPC and keyword-to-product mapping are not in the uploaded data.</li></ul>`)}</div></div>`,
+      + `<div>${panel('Definitions and limitations', `<ul class="rul"><li><b>ROAS:</b> attributed revenue ÷ ad spend; below 1.0x means attributed revenue is under spend, before costs.</li><li><b>Spend per attributed unit:</b> spend ÷ reported attributed units; not necessarily the true acquisition cost.</li><li><b>Run-rate:</b> units so far ÷ days so far × days in the month; a straight line, not a forecast.</li><li><b>Break-even ROAS:</b> ≈ 1 ÷ contribution margin before ads.</li><li><b>Spend per 1,000 impressions:</b> derived (spend ÷ impressions × 1,000).</li>${d.keywords ? `<li><b>Keyword verdicts:</b> good = ROAS ${xText(d.keywords.rules.targetRoas)}+ with ${d.keywords.rules.minSales}+ units; bad = below ${xText(d.keywords.rules.stopRoas)} or no sales; under ${inr(d.keywords.rules.minSpend)} spend = too early. A benchmark, not break-even.</li>` : ''}<li><b>Limits:</b> attribution is not incrementality. Clicks, CTR, CPC and keyword-to-product mapping are not in the uploaded data.</li></ul>`)}</div></div>`,
       'Figures are shown as supplied; nothing was adjusted to make datasets agree.');
   };
 }
@@ -692,7 +738,7 @@ export const REPORT_CSS = `
 .rpt .rtb .sub{font-size:12px;color:${SLATE};font-weight:400}
 .rpt .gd{color:${GREEN};font-weight:700}.rpt .bd{color:${RED};font-weight:700}.rpt .mu{color:${SLATE};font-weight:700}.rpt .mu2{color:#AFC0D4;font-size:15px}
 .rpt .dc{display:inline-block;font-weight:700;font-size:13.5px;padding:7px 10px;text-align:center;width:100%}
-.rpt .dc.red{background:${RED};color:#fff}.rpt .dc.amber{background:#F1E1C9;color:#222}.rpt .dc.grey{background:#E8EBF0;color:#222}
+.rpt .dc.red{background:${RED};color:#fff}.rpt .dc.green{background:${GREEN};color:#fff}.rpt .dc.amber{background:#F1E1C9;color:#222}.rpt .dc.grey{background:#E8EBF0;color:#222}
 .rpt .rleg{display:flex;gap:22px;font-size:14px;margin:4px 0 0}.rpt .rleg i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
 .rpt .rdec{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:6px}.rpt .rs-sub{margin-top:8px}
 .rpt .rdec-i{background:#F2F4F8;border-radius:10px;padding:22px 22px;display:flex;gap:14px;font-size:16px;line-height:1.35;font-weight:600;color:${NAVY}}
@@ -739,7 +785,10 @@ export function renderReport(data: BrandReport, settings: ReportSettings): strin
   if (on('efficiency')) slides.push(efficiencySlide(c));
   if (on('weekday')) { slides.push(weekdaySlide(c)); if (data.weekday && data.weekday.winners.length) slides.push(weekdayDeepSlide(c)); }
   if (on('funnel')) slides.push(funnelSlide(c));
-  if (on('keywords')) slides.push(keywordsSlide(c));
+  if (on('keywords')) {
+    slides.push(keywordsSlide(c));
+    if (data.keywords && (data.keywords.groups.tweak.count > 0 || data.keywords.groups.early.count > 0)) slides.push(keywordsTweakSlide(c));
+  }
   if (on('economics')) slides.push(economicsSlide(c));
   if (on('profit')) slides.push(profitSlide(c));
   if (on('decisions')) slides.push(decisionsSlide(c));

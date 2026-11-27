@@ -5,6 +5,7 @@ import { compareValues, money, periodText } from '../core/formatters';
 import { BrandUpload, CityRow, ProductCitySalesRow, ProductSalesRow, SalesBrandRow, SalesMonth, SalesSummary, SalesView } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
+import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
 import { FEEDER_CITY_MAP, feederCities } from '../core/feeder-map';
 import { ProductMonthsComponent } from './product-months.component';
@@ -16,7 +17,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
 
 @Component({
   selector: 'app-sales-page',
-  imports: [BrandFilterComponent, ClearDataDialogComponent, ProductMonthsComponent],
+  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ view() === 'months' ? 'Sales by month' : view() === 'product' ? 'Sales by product' : 'Sales by city' }}</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
@@ -27,6 +28,9 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
       </div>
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
+    @if (noBrandData()) {
+      <app-brand-no-data tab="sales" [brand]="ui.focusedBrand()" [canUpload]="canUpload()" />
+    } @else {
     @if (brandChips().length && !ui.focusedBrand()) {
       <section class="brand-bar"><app-brand-filter [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
     }
@@ -188,6 +192,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     } @else {
     <app-product-months />
     }
+    }
     @if (clearOpen()) {
       <app-clear-data-dialog scope="sales" note="Its trend history is removed too." [brands]="brandNames()" [initialBrand]="ui.focusedBrand()" (confirm)="clearData($event)" (cancel)="clearOpen.set(false)" />
     }
@@ -208,6 +213,13 @@ export class SalesPageComponent implements OnInit {
   // Which report the numbers come from: '' = the latest upload, else a month key like '2026-10'.
   readonly selectedMonth = signal('');
   readonly monthOptions = signal<SalesMonth[]>([]);
+  /** The brand whose data the last successful load fetched. */
+  private readonly loadedBrand = signal<string | null>(null);
+  /** A brand is picked, its data has loaded, and nothing is stored for it (no city rows, no products, no earlier months): the page shows the "no data" page instead of empty tables. */
+  readonly noBrandData = computed(() => {
+    const brand = this.ui.focusedBrand();
+    return !!brand && this.loadedBrand() === brand && this.rows().length === 0 && this.feederProductRows().length === 0 && this.monthOptions().length === 0;
+  });
   readonly salesView = signal<SalesView | null>(null);
   private readonly latestPeriod = signal('');
   readonly latestOptionLabel = computed(() => (this.latestPeriod() ? `Latest upload (${this.latestPeriod()})` : 'Latest upload'));
@@ -481,7 +493,6 @@ export class SalesPageComponent implements OnInit {
     this.clearOpen.set(false);
     try {
       await this.api.clearSalesHistory(brand || undefined);
-      if (!brand || this.ui.focusedBrand().toLowerCase() === brand.toLowerCase()) this.ui.setBrand('');
       this.ui.refreshLookups();
       this.undoStack = [];
       await this.load();
@@ -516,8 +527,14 @@ export class SalesPageComponent implements OnInit {
       // The month list first: a month this brand doesn't have falls back to the latest upload.
       this.monthOptions.set(await this.api.salesMonths(brand || undefined).then((r) => [...r.months].reverse(), () => this.monthOptions()));
       if (this.selectedMonth() && !this.monthOptions().some((m) => m.monthKey === this.selectedMonth())) this.selectedMonth.set('');
-      const month = this.selectedMonth();
-      const data = await this.api.cityPerformance(brand || undefined, month || undefined);
+      let month = this.selectedMonth();
+      let data = await this.api.cityPerformance(brand || undefined, month || undefined);
+      // The latest upload is gone (deleted) but earlier months remain for this brand: show the newest of them rather than an empty page.
+      if (brand && !month && !(data.cityRows || []).length && this.monthOptions().length) {
+        month = this.monthOptions()[0].monthKey;
+        this.selectedMonth.set(month);
+        data = await this.api.cityPerformance(brand, month);
+      }
       this.salesView.set(data.view ?? null);
       if (!month && data.view) this.latestPeriod.set(periodText(data.view.from, data.view.to));
       this.rows.set(data.cityRows || []);
@@ -534,6 +551,7 @@ export class SalesPageComponent implements OnInit {
         if (this.selectedFeederProduct() && !this.feederProductNames().includes(this.selectedFeederProduct())) this.selectedFeederProduct.set('');
       }
       this.calculateSummary();
+      this.loadedBrand.set(brand);
     } catch (error) { this.setStatus(this.message(error), 'error'); }
   }
 

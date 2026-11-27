@@ -6,6 +6,7 @@ const { aggregateTotals, aggregateByCampaign } = require('./campaignStore');
 const { productKey } = require('./parseBrandCosts');
 const { resolveCost, resolveSettings } = require('./profitView');
 const { listingFigures } = require('./listingFigures');
+const { KEYWORD_RULES, classifyKeyword, publicRules, xText } = require('./keywordVerdict');
 
 const DAY_MS = 86400000;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -211,7 +212,15 @@ function evidenceFor(units) {
   return 'Medium';
 }
 
-function keywordsSection(rows) {
+const KEYWORD_VERDICTS = ['good', 'tweak', 'bad', 'early'];
+const MAX_KEYWORDS_PER_GROUP = 8;   // listed per group; counts and spend always cover every keyword
+
+/**
+ * Every keyword (summed over the selected months and all campaigns, matched by its text) gets one verdict from
+ * parser/keywordVerdict.js: good / tweak / bad / early. The benchmark lives there, not here.
+ * Each group carries its full count and spend, and its top keywords by spend (the biggest spenders first).
+ */
+function keywordsSection(rows, rules = KEYWORD_RULES) {
   const withKeyword = rows.filter((r) => String(r.targetingValue || '').trim());
   if (!withKeyword.length) return null;
   const groups = new Map();
@@ -220,24 +229,35 @@ function keywordsSection(rows) {
     if (!groups.has(k)) groups.set(k, { keyword: String(row.targetingValue).trim(), rows: [] });
     groups.get(k).rows.push(row);
   }
-  const all = Array.from(groups.values()).map((g) => ({ keyword: g.keyword, ...aggregateTotals(g.rows) }));
-  const totalSpend = all.reduce((s, k) => s + k.adSpend, 0);
-  const bestRoas = Math.max(0, ...all.filter((k) => k.qtySold >= 1).map((k) => k.roas || 0));
-  const list = all.sort((a, b) => b.adSpend - a.adSpend).slice(0, 8).map((k) => {
-    let decision; let tone; let action;
-    if (k.qtySold === 0) { decision = k.adSpend >= totalSpend * 0.03 ? 'Pause or sharply restrict' : 'Keep limited or pause'; tone = 'red'; action = 'Restrict until clicks, relevance and stock are checked'; }
-    else if (k.roas !== null && k.roas === bestRoas && bestRoas > 0) { decision = 'Controlled test'; tone = 'amber'; action = 'Cap test spend; watch repeat sales and acquisition cost'; }
-    else if (k.roas !== null && k.roas < 0.1) { decision = 'Reduce expenditure'; tone = 'red'; action = 'Find spend-driving placements; cut waste'; }
-    else if (k.roas !== null && k.roas < 0.3) { decision = 'Test lower bid'; tone = 'amber'; action = 'Reduce the bid cautiously; compare volume and cost'; }
-    else { decision = 'Monitor'; tone = 'grey'; action = 'Keep tracking; no change yet'; }
+  const all = Array.from(groups.values()).map((g) => {
+    const t = aggregateTotals(g.rows);
+    const spendByCampaign = new Map();
+    const matchTypes = new Set();
+    for (const r of g.rows) {
+      spendByCampaign.set(r.campaignName, (spendByCampaign.get(r.campaignName) || 0) + (r.estimatedBudgetConsumed || 0));
+      if (r.matchType) matchTypes.add(r.matchType);
+    }
+    const campaigns = Array.from(spendByCampaign.entries()).sort((a, b) => b[1] - a[1]).map(([name]) => name);
+    const v = classifyKeyword(t, rules);
     return {
-      keyword: k.keyword, spend: k.adSpend, units: k.qtySold, sales: k.sales, roas: k.roas, impressions: k.impressions,
-      decision, tone, evidence: evidenceFor(k.qtySold),
-      signal: k.qtySold === 0 ? `${Math.round(k.adSpend)} spend, no sales` : `${k.qtySold} sold at ${k.roas === null ? 'n/a' : k.roas + 'x'} ROAS`,
-      action,
+      keyword: g.keyword, spend: t.adSpend, units: t.qtySold, sales: t.sales, roas: t.roas, impressions: t.impressions,
+      verdict: v.verdict, decision: v.decision, tone: v.tone, evidence: evidenceFor(t.qtySold), signal: v.signal, action: v.action,
+      campaigns: campaigns.slice(0, 3), campaignCount: campaigns.length, matchTypes: Array.from(matchTypes).sort(),
     };
   });
-  return { list, total: all.length };
+  const totalSpend = all.reduce((s, k) => s + k.spend, 0);
+  const byVerdict = {};
+  for (const verdict of KEYWORD_VERDICTS) {
+    const members = all.filter((k) => k.verdict === verdict).sort((a, b) => b.spend - a.spend || a.keyword.localeCompare(b.keyword));
+    const spend = members.reduce((s, k) => s + k.spend, 0);
+    const sales = members.reduce((s, k) => s + k.sales, 0);
+    byVerdict[verdict] = {
+      count: members.length, spend: r2(spend), units: members.reduce((s, k) => s + k.units, 0), sales: r2(sales),
+      roas: spend > 0 ? r2(sales / spend) : null, sharePct: totalSpend > 0 ? r1((spend / totalSpend) * 100) : 0,
+      items: members.slice(0, MAX_KEYWORDS_PER_GROUP),
+    };
+  }
+  return { total: all.length, spend: r2(totalSpend), rules: publicRules(rules), groups: byVerdict };
 }
 
 function stockSection(rows) {
@@ -379,10 +399,11 @@ function insights(data) {
   }
   if (funnel) out.funnel = `${funnel.atcRatePct === null ? 'Few' : funnel.atcRatePct + '%'} of impressions become add-to-carts; the step from add-to-cart to unit is directional only.`;
   if (keywords) {
-    const zero = keywords.list.filter((k) => k.units === 0);
-    if (zero.length) out.management.restrict.push(`${zero.slice(0, 3).map((k) => `"${k.keyword}"`).join(', ')}: pause or sharply restrict pending clicks and relevance checks`);
-    const test = keywords.list.find((k) => k.decision === 'Controlled test');
-    if (test) out.management.optimize.push(`"${test.keyword}": capped controlled test`);
+    const g = keywords.groups;
+    const names = (items, n) => items.slice(0, n).map((k) => `"${k.keyword}"`).join(', ');
+    if (g.bad.items.length) out.management.restrict.push(`${names(g.bad.items, 3)}: below ${xText(keywords.rules.stopRoas)} ROAS or no sales; pause or add as negative keywords`);
+    if (g.tweak.items.length) out.management.optimize.push(`${names(g.tweak.items, 2)}: lower the bid and check match type and position`);
+    if (g.good.items.length) out.management.continue.push(`${names(g.good.items, 2)}: at or above the ${xText(keywords.rules.targetRoas)} target; move to exact match and raise bids step by step`);
   }
   if (stock && stock.totals.lowOrOut > 0) out.management.fix.push(`${stock.totals.lowOrOut} of ${stock.totals.listings} stock listings are low or out of stock: replenish first`);
   if (sales && sales.concentration) out.decisions.push(`Protect ${sales.concentration.top.join(' and ')} stock, then lift the rest of the range.`);
