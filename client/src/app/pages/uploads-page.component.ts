@@ -4,12 +4,21 @@ import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { UploadKind, UploadsOverview, UploadsUndoItem } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
+import { UploadBoxComponent, UploadContext, UploadResult, UploadRun } from '../shared/upload-box.component';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DUPLICATE = 'This file was already uploaded today — no changes were made.';
 
 interface UploadCard { kind: UploadKind; title: string; help: string; }
-interface CardMessage { text: string; type: 'success' | 'error' | ''; }
+
+/** Where "View ..." goes after a successful upload on this page. */
+const NEXT_STEP: Record<UploadKind, { label: string; route: string }> = {
+  inventory: { label: 'View stock', route: '/inventory' },
+  sales: { label: 'View sales', route: '/sales-performance' },
+  salesMonthly: { label: 'View trends', route: '/monthly-comparison' },
+  campaign: { label: 'View advertising', route: '/campaign-analysis' },
+  costs: { label: 'View profit', route: '/profit' },
+};
 
 /**
  * Admin Uploads panel: every report in one place, what is uploaded for each brand, and an undo for the
@@ -18,7 +27,7 @@ interface CardMessage { text: string; type: 'success' | 'error' | ''; }
  */
 @Component({
   selector: 'app-uploads-page',
-  imports: [RouterLink],
+  imports: [RouterLink, UploadBoxComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>Data Uploads</h1><span class="muted">Centralised Report Management</span></div></div>
@@ -38,8 +47,8 @@ interface CardMessage { text: string; type: 'success' | 'error' | ''; }
               <input id="costBrand" class="styled-select" list="uploadBrandOptions" placeholder="Select or enter a brand" [value]="costBrand()" (input)="costBrand.set(valueOf($event))">
               <datalist id="uploadBrandOptions">@for (name of brandNames(); track name) { <option [value]="name"></option> }</datalist>
             }
-            <label class="upload-btn" [class.disabled]="busy() !== ''">{{ busy() === card.kind ? 'Uploading...' : 'Select File' }}<input type="file" accept=".xlsx,.xls" hidden [disabled]="busy() !== ''" (change)="upload(card.kind, $event)"></label>
-            @if (message(card.kind); as m) { <p class="upload-note" [class.success]="m.type === 'success'" [class.error]="m.type === 'error'">{{ m.text }}</p> }
+            @if (lastUpload(card.kind); as last) { <p class="muted upload-last">Last upload: {{ timeText(last.at) }}{{ last.fileName ? ' · ' + last.fileName : '' }}</p> }
+            <app-upload-box class="upload-box-full" variant="full" label="Select File" accept=".xlsx,.xls" [run]="runs[card.kind]" />
             @if (card.kind === 'campaign') { <p class="muted upload-hint">Campaigns without an assigned brand must be uploaded via the <a routerLink="/campaign-analysis">Advertising page</a> for naming.</p> }
           </div>
         }
@@ -133,12 +142,10 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
   ];
   readonly overview = signal<UploadsOverview | null>(null);
   readonly loading = signal(false);
-  readonly busy = signal<UploadKind | ''>('');
   readonly costBrand = signal('');
   readonly pendingUndo = signal<UploadKind | ''>('');
   readonly status = signal('');
   readonly statusType = signal<'success' | 'error' | ''>('');
-  private readonly messages = signal<Partial<Record<UploadKind, CardMessage>>>({});
   readonly brandNames = computed(() => (this.overview()?.brands ?? []).map((b) => b.brand));
   private pendingTimer?: ReturnType<typeof setTimeout>;
   /** The brand whose "Remove Brand" confirmation is open ('' = closed). */
@@ -160,7 +167,8 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
   ngOnDestroy() { this.wipeParam.unsubscribe(); clearTimeout(this.pendingTimer); }
 
   isAdmin() { return this.auth.can('upload'); }
-  message(kind: UploadKind): CardMessage | null { return this.messages()[kind] ?? null; }
+  /** The latest upload of this report, when the server still has it on record (the Revert list). */
+  lastUpload(kind: UploadKind) { return this.overview()?.undo.find((u) => u.kind === kind) ?? null; }
   valueOf(event: Event) { return (event.target as HTMLInputElement).value; }
   checked(event: Event) { return (event.target as HTMLInputElement).checked; }
 
@@ -215,27 +223,22 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
     return Number.isNaN(when.getTime()) ? iso : when.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   }
 
-  async upload(kind: UploadKind, event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    if (kind === 'costs' && !this.costBrand().trim()) {
-      this.setMessage(kind, 'Please select a brand for the cost sheet first.', 'error');
-      input.value = '';
-      return;
-    }
-    this.busy.set(kind);
-    this.setMessage(kind, 'Uploading...', '');
-    try {
-      this.setMessage(kind, await this.send(kind, file), 'success');
-      this.ui.refreshLookups();
-      await this.loadOverview();
-    } catch (error) {
-      this.setMessage(kind, error instanceof Error ? error.message : 'Upload failed.', 'error');
-    } finally {
-      this.busy.set('');
-      input.value = '';
-    }
+  /** One run per card for the shared upload box (progress, result and errors are shown in the card). */
+  readonly runs: Record<UploadKind, UploadRun> = {
+    inventory: (file, ctx) => this.send('inventory', file, ctx),
+    sales: (file, ctx) => this.send('sales', file, ctx),
+    salesMonthly: (file, ctx) => this.send('salesMonthly', file, ctx),
+    campaign: (file, ctx) => this.send('campaign', file, ctx),
+    costs: (file, ctx) => this.send('costs', file, ctx),
+  };
+
+  private async send(kind: UploadKind, file: File, ctx: UploadContext): Promise<UploadResult> {
+    if (kind === 'costs' && !this.costBrand().trim()) throw new Error('Please select a brand for the cost sheet first.');
+    const text = await this.uploadText(kind, file, ctx);
+    if (text === DUPLICATE) return { type: 'duplicate', text };
+    this.ui.refreshLookups();
+    await this.loadOverview();
+    return { type: 'success', text, link: NEXT_STEP[kind] };
   }
 
   /** Two clicks: the first asks "Confirm undo?", the second does it. */
@@ -258,32 +261,35 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async send(kind: UploadKind, file: File): Promise<string> {
+  private async uploadText(kind: UploadKind, file: File, ctx: UploadContext): Promise<string> {
+    const options = ctx.options;
     switch (kind) {
       case 'inventory': {
-        const result: { duplicate?: boolean; rowCount?: number; brands?: string[] } = await this.api.uploadInventory(file);
+        const result: { duplicate?: boolean; rowCount?: number; brands?: string[] } = await this.api.uploadInventory(file, options);
         return result.duplicate ? DUPLICATE : `Stock data uploaded: ${result.rowCount ?? 0} rows for ${(result.brands ?? []).join(', ') || 'your brands'}.`;
       }
       case 'sales': {
-        const result: { duplicate?: boolean; orderRowCount?: number; brands?: string[] } = await this.api.uploadSales(file);
+        const result: { duplicate?: boolean; orderRowCount?: number; brands?: string[] } = await this.api.uploadSales(file, options);
         return result.duplicate ? DUPLICATE : `Sales data uploaded: ${result.orderRowCount ?? 0} order rows for ${(result.brands ?? []).join(', ') || 'your brands'}.`;
       }
       case 'salesMonthly': {
-        const result = await this.api.uploadSalesMonth(file);
+        const result = await this.api.uploadSalesMonth(file, options);
         if (result.duplicate) return DUPLICATE;
         const months = Array.from(new Set((result.months ?? []).map((m) => m.label)));
         return `Saved ${months.length} ${months.length === 1 ? 'month' : 'months'}${months.length ? `: ${months.join(', ')}` : ''}.`;
       }
       case 'campaign': {
-        const preview = await this.api.previewCampaignUpload(file);
+        ctx.step('Checking campaigns and brands');
+        const preview = await this.api.previewCampaignUpload(file, {}, options);
         if (preview.unresolved.length) {
           throw new Error(`${preview.unresolved.length} campaign(s) have no recognised brand. Please upload this file via the Advertising page to assign brands.`);
         }
-        const result = await this.api.uploadCampaign(file);
+        ctx.step('Saving');
+        const result = await this.api.uploadCampaign(file, {}, options);
         return result.duplicate ? DUPLICATE : `Advertising data uploaded: ${result.rowCount} campaign rows for ${result.periodKeys.join(', ')}.`;
       }
       case 'costs': {
-        const result = await this.api.uploadBrandCosts(this.costBrand().trim(), file);
+        const result = await this.api.uploadBrandCosts(this.costBrand().trim(), file, options);
         return `Cost data saved for ${result.productCount} products${result.skippedRows ? `; ${result.skippedRows} rows skipped` : ''}.`;
       }
     }
@@ -300,12 +306,8 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
     }
   }
 
-  private setMessage(kind: UploadKind, text: string, type: CardMessage['type']) {
-    this.messages.update((current) => ({ ...current, [kind]: { text, type } }));
-  }
-
   private setStatus(text: string, type: 'success' | 'error' | '') {
     this.status.set(text);
     this.statusType.set(type);
   }
-}
+}

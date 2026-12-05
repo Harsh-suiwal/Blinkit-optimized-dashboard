@@ -14,6 +14,7 @@ import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
+import { UploadBoxComponent, UploadContext, UploadResult, UploadRun } from '../shared/upload-box.component';
 
 /** One campaign (by name) waiting for a brand; detail lists the sheet(s) and ID(s) it appears under. */
 interface UnresolvedItem { campaignName: string; detail: string; }
@@ -33,12 +34,12 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
 
 @Component({
   selector: 'app-campaign-page',
-  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
-        @if (canUpload()) { <label class="upload-btn">Upload Campaign Sheet<input type="file" accept=".xls,.xlsx" hidden (change)="upload($event)"></label> }
+        @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="exportCampaign()">Get Sheet</button> }
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
       </div>
@@ -797,23 +798,20 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     } catch (error) { this.setStatus(this.message(error), 'error'); }
   }
 
-  async upload(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    this.setStatus('Checking file...', '');
-    try {
-      const preview = await this.api.previewCampaignUpload(file);
-      if (preview.unresolved?.length) {
-        // Label the unknown campaigns first; the replace warning is shown afterwards, with the chosen brands applied.
-        this.startQueue(file, preview.unresolved);
-        this.setStatus('Choose a brand for each unrecognised campaign below.', '');
-        return;
-      }
-      await this.confirmAndUpload(file, preview, {});
-    } catch (error) { this.setStatus(this.message(error), 'error'); }
-    finally { input.value = ''; }
-  }
+  private readonly uploadBox = viewChild(UploadBoxComponent);
+
+  /** Used by the shared upload box: first a dry run (check campaigns and brands), then the real save. */
+  readonly uploadRun: UploadRun = async (file, ctx) => {
+    ctx.step('Checking campaigns and brands');
+    const preview = await this.api.previewCampaignUpload(file, {}, ctx.options);
+    if (preview.unresolved?.length) {
+      // Label the unknown campaigns first; the replace warning is shown afterwards, with the chosen brands applied.
+      this.startQueue(file, preview.unresolved);
+      this.setStatus('Choose a brand for each unrecognised campaign below.', '');
+      return { type: 'handoff', text: '' };
+    }
+    return this.confirmAndUpload(file, preview, {}, ctx);
+  };
 
   labelFor(campaignName: string) { return this.queueLabels()[campaignName] ?? ''; }
 
@@ -871,11 +869,12 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     if (!pending) return;
     const labels = this.queueLabels();
     this.pendingUpload.set(null);
-    try {
-      this.setStatus('Checking file...', '');
-      const preview = await this.api.previewCampaignUpload(pending.file, labels);
-      await this.confirmAndUpload(pending.file, preview, labels);
-    } catch (error) { this.setStatus(this.message(error), 'error'); }
+    this.setStatus('', '');
+    await this.uploadBox()?.startWith(pending.file, async (file, ctx) => {
+      ctx.step('Checking campaigns and brands');
+      const preview = await this.api.previewCampaignUpload(file, labels, ctx.options);
+      return this.confirmAndUpload(file, preview, labels, ctx);
+    });
   }
 
   cancelPendingUpload() {
@@ -884,30 +883,30 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     this.setStatus('Upload cancelled.', '');
   }
 
-  private async confirmAndUpload(file: File, preview: CampaignUploadPreview, labels: Record<string, string>) {
+  private async confirmAndUpload(file: File, preview: CampaignUploadPreview, labels: Record<string, string>, ctx: UploadContext): Promise<UploadResult> {
     const warning = this.replaceWarning(preview.plan);
-    if (warning && !window.confirm(warning)) { this.setStatus('Upload cancelled.', ''); return; }
-    await this.doUpload(file, labels);
+    if (warning) {
+      ctx.step('Confirming what will be replaced');
+      if (!window.confirm(warning)) return { type: 'cancelled', text: 'Upload cancelled. Nothing was saved.' };
+    }
+    ctx.step('Saving');
+    return this.doUpload(file, labels, ctx);
   }
 
-  private async doUpload(file: File, campaignBrands: Record<string, string>) {
-    this.setStatus('Uploading...', '');
-    const result: CampaignUploadResult = await this.api.uploadCampaign(file, campaignBrands);
-    if (result.duplicate) {
-      this.setStatus('This exact file was already uploaded today - nothing changed.', 'success');
-      return;
-    }
+  private async doUpload(file: File, campaignBrands: Record<string, string>, ctx: UploadContext): Promise<UploadResult> {
+    const result: CampaignUploadResult = await this.api.uploadCampaign(file, campaignBrands, ctx.options);
+    if (result.duplicate) return { type: 'duplicate', text: 'This exact file was already uploaded today - nothing changed.' };
     const notes = [
       result.skippedRows ? `${result.skippedRows} row(s) skipped (missing date, campaign ID or name)` : '',
       result.unrecognisedSheets?.length ? `sheet(s) not recognised: ${result.unrecognisedSheets.join(', ')}` : '',
     ].filter(Boolean);
-    this.setStatus(
-      `Uploaded successfully - ${result.rowCount} daily rows across ${result.periodKeys.length} period(s) and ${result.sheetTypes.length} sheet type(s).` +
-        (notes.length ? ` Note: ${notes.join('; ')}.` : ''),
-      notes.length ? 'error' : 'success'
-    );
     this.ui.refreshLookups();
     await this.load(result.latestPeriodKey);
+    return {
+      type: 'success',
+      text: `Uploaded successfully - ${result.rowCount} daily rows across ${result.periodKeys.length} period(s) and ${result.sheetTypes.length} sheet type(s).`,
+      note: notes.length ? `Note: ${notes.join('; ')}.` : undefined,
+    };
   }
 
   /** Deletes one brand's campaign data across all months (or everything when brand is empty). */

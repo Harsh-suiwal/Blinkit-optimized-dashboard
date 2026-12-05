@@ -9,6 +9,7 @@ import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
+import { DUPLICATE_UPLOAD, UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
 
 const HIDDEN_FEEDERS_KEY = 'blinkitHiddenFeeders';
 // Column widths the user dragged to, saved in this browser (12 numbers in px, one per column). Absent = automatic sizing.
@@ -57,12 +58,12 @@ function readHiddenFeeders(): string[] {
 
 @Component({
   selector: 'app-inventory-page',
-  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent],
   template: `
     <header class="topbar topbar-static">
       <div class="topbar-left"><div><h1>Stock</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
-        @if (canUpload()) { <label class="upload-btn">Upload Inventory<input type="file" accept=".xlsx" hidden (change)="upload($event)"></label> }
+        @if (canUpload()) { <app-upload-box label="Upload Inventory" accept=".xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="download('/api/export')">Get Sheet</button> }
         <button class="secondary-btn full-report-btn" (click)="download('/api/export-all')">📊 Full Report</button>
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
@@ -438,19 +439,14 @@ export class InventoryPageComponent implements OnInit {
     } catch (error) { this.setStatus(this.message(error), 'error'); }
   }
 
-  async upload(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    this.setStatus('Uploading...', '');
-    try {
-      const result = await this.api.uploadInventory(file);
-      this.setStatus(`Uploaded successfully - ${result.rowCount} rows for ${(result.brands ?? []).join(', ') || 'your brands'}.`, 'success');
-      this.ui.refreshLookups();
-      await this.load();
-    } catch (error) { this.setStatus(this.message(error), 'error'); }
-    finally { input.value = ''; }
-  }
+  /** Used by the shared upload box (progress, result and errors are shown there). */
+  readonly uploadRun: UploadRun = async (file, ctx) => {
+    const result = await this.api.uploadInventory(file, ctx.options);
+    if (result.duplicate) return DUPLICATE_UPLOAD;
+    this.ui.refreshLookups();
+    await this.load();
+    return { type: 'success', text: `Uploaded successfully - ${result.rowCount} rows for ${(result.brands ?? []).join(', ') || 'your brands'}.` };
+  };
 
   /** Deletes one brand's inventory (or all brands when brand is empty). */
   async clearData(brand: string) {
@@ -634,4 +630,4 @@ export class InventoryPageComponent implements OnInit {
   private setStatus(value: string, type: 'success' | 'error' | '') { this.status.set(value); this.statusType.set(type); }
   private message(error: unknown) { return error instanceof Error ? error.message : 'The request failed.'; }
   private isTyping(target: EventTarget | null) { const tag = (target as HTMLElement | null)?.tagName; return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'; }
-}
+}

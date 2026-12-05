@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpEventType, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, Observable } from 'rxjs';
 import {
@@ -43,6 +43,7 @@ import {
   ProductMonthNames,
   BrandWipeResult,
   UploadKind,
+  UploadOptions,
   UploadsOverview,
   UploadUndoResult,
   BrandReport,
@@ -92,8 +93,8 @@ export class ApiService {
   }
 
 
-  uploadInventory(file: File) {
-    return this.upload<{ ok: boolean; date: string; rowCount: number; totalRowCount: number; brands: string[] }>('/api/upload', file);
+  uploadInventory(file: File, options: UploadOptions = {}) {
+    return this.upload<{ ok: boolean; duplicate?: boolean; date: string; rowCount: number; totalRowCount: number; brands: string[] }>('/api/upload', file, {}, options);
   }
 
   /** Clears the stock view of one brand (or all). resetHistory also forgets the upload history behind the 45d / 60d columns. */
@@ -154,8 +155,8 @@ export class ApiService {
     return this.get<{ date: string | null; cityRows: CityRow[] }>(`/api/brand-sales?brand=${encodeURIComponent(brand)}`);
   }
 
-  uploadSales(file: File) {
-    return this.upload<{ ok: boolean; date: string; brands: string[]; cityCount: number; totalCityCount: number; orderRowCount: number }>('/api/sales-upload', file);
+  uploadSales(file: File, options: UploadOptions = {}) {
+    return this.upload<{ ok: boolean; duplicate?: boolean; date: string; brands: string[]; cityCount: number; totalCityCount: number; orderRowCount: number }>('/api/sales-upload', file, {}, options);
   }
 
   deleteCity(city: string) {
@@ -194,15 +195,14 @@ export class ApiService {
   }
 
   /** Dry run: what an upload would replace, without storing anything. campaignBrands (campaign name -> brand) is applied before planning. */
-  previewCampaignUpload(file: File, campaignBrands: Record<string, string> = {}) {
-    return this.upload<CampaignUploadPreview>('/api/campaign-upload?dryRun=1', file, this.campaignFields(campaignBrands));
+  previewCampaignUpload(file: File, campaignBrands: Record<string, string> = {}, options: UploadOptions = {}) {
+    return this.upload<CampaignUploadPreview>('/api/campaign-upload?dryRun=1', file, this.campaignFields(campaignBrands), { ...options, force: false });
   }
 
   /** campaignBrands labels campaigns whose brand can't be resolved; sending labels forces past the same-day duplicate guard. */
-  uploadCampaign(file: File, campaignBrands: Record<string, string> = {}) {
+  uploadCampaign(file: File, campaignBrands: Record<string, string> = {}, options: UploadOptions = {}) {
     const labelled = Object.keys(campaignBrands).length > 0;
-    const url = labelled ? '/api/campaign-upload?force=1' : '/api/campaign-upload';
-    return this.upload<CampaignUploadResult>(url, file, this.campaignFields(campaignBrands));
+    return this.upload<CampaignUploadResult>('/api/campaign-upload', file, this.campaignFields(campaignBrands), { ...options, force: labelled || !!options.force });
   }
 
   private campaignFields(campaignBrands: Record<string, string>): Record<string, string> {
@@ -267,8 +267,8 @@ export class ApiService {
   }
 
   /** Adds months to the Monthly Comparison only; the Sales tab's current view is not changed. */
-  uploadSalesMonth(file: File) {
-    return this.upload<SalesMonthUploadResult>('/api/sales-month-upload', file);
+  uploadSalesMonth(file: File, options: UploadOptions = {}) {
+    return this.upload<SalesMonthUploadResult>('/api/sales-month-upload', file, {}, options);
   }
 
   deleteSalesMonth(brand: string, month: string) {
@@ -306,8 +306,8 @@ export class ApiService {
   }
 
   /** Cost sheet (one row per product); replaces the brand's product costs. */
-  uploadBrandCosts(brand: string, file: File) {
-    return this.upload<BrandCostsUploadResult>(`/api/brand-costs-upload?brand=${encodeURIComponent(brand)}`, file);
+  uploadBrandCosts(brand: string, file: File, options: UploadOptions = {}) {
+    return this.upload<BrandCostsUploadResult>(`/api/brand-costs-upload?brand=${encodeURIComponent(brand)}`, file, {}, options);
   }
 
   /** One month's other costs in rupees; 0 clears it. */
@@ -448,18 +448,39 @@ export class ApiService {
     return this.call(this.http.delete<T>(url, body === undefined ? {} : { body }), url);
   }
 
-  private async upload<T>(url: string, file: File, fields: Record<string, string> = {}): Promise<T> {
+  /**
+   * Sends one report. options.onProgress gets the bytes sent so far (HttpClient reportProgress);
+   * aborting options.signal stops the request and rejects with UploadCancelledError;
+   * options.force adds ?force=1 (skips the same-day duplicate guard).
+   */
+  private async upload<T>(url: string, file: File, fields: Record<string, string> = {}, options: UploadOptions = {}): Promise<T> {
     const body = new FormData();
     // Text fields before the file, so multer has them when it reads the file part.
     for (const [name, value] of Object.entries(fields)) body.append(name, value);
     body.append('report', file);
-    return this.call(this.http.post<T>(url, body), url);
+    const target = options.force ? `${url}${url.includes('?') ? '&' : '?'}force=1` : url;
+    const { signal, onProgress } = options;
+    const request = new Observable<T>((subscriber) => {
+      if (signal?.aborted) { subscriber.error(new UploadCancelledError()); return undefined; }
+      const sub = this.http.post<T>(target, body, { reportProgress: true, observe: 'events' }).subscribe({
+        next: (event) => {
+          if (event.type === HttpEventType.UploadProgress) onProgress?.(event.loaded, event.total ?? file.size);
+          else if (event.type === HttpEventType.Response) { subscriber.next(event.body as T); subscriber.complete(); }
+        },
+        error: (error) => subscriber.error(error),
+      });
+      const onAbort = () => { sub.unsubscribe(); subscriber.error(new UploadCancelledError()); };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      return () => { sub.unsubscribe(); signal?.removeEventListener('abort', onAbort); };
+    });
+    return this.call(request, target);
   }
 
   private async call<T>(request: Observable<T>, url: string): Promise<T> {
     try {
       return await firstValueFrom(request);
     } catch (error) {
+      if (error instanceof UploadCancelledError) throw error;
       const httpError = error as HttpErrorResponse;
       // Session gone (e.g. the server restarted): back to the login page. /api/me and
       // /api/login are left to the auth guard / login page to avoid double redirects.
@@ -471,4 +492,12 @@ export class ApiService {
       throw new Error(message || 'The request failed.');
     }
   }
-}
+}
+
+/** Thrown by an upload whose AbortSignal was aborted (the person pressed Cancel upload). */
+export class UploadCancelledError extends Error {
+  constructor() {
+    super('Upload cancelled.');
+    this.name = 'UploadCancelledError';
+  }
+}

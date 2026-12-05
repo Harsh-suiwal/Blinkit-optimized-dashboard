@@ -5338,3 +5338,119 @@ table#campaignListTable :is(th, td).ad-clip {
   .notes-hinge,
   .notes-drawer { display: none !important; }
 }
+
+/* ==========================================================================================================
+   Upload box (Dec 2026): shared/upload-box.component.ts, used by every report upload.
+   Full variant (Uploads page): drop area + Select file, progress / result box under it.
+   Compact variant (page top bars): the button shows "Uploading 45%" / "Processing… 12s"; the same box opens
+   under the button and stays until closed. Tokens only, so it works in both looks.
+   ========================================================================================================== */
+app-upload-box { display: inline-block; }
+app-upload-box.upload-box-full { display: block; align-self: stretch; }
+.upload-last { font-size: 12px; }
+
+.ub { display: grid; gap: 10px; }
+.ub-compact { position: relative; display: inline-block; }
+.ub-btn { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.upload-btn.disabled.ub-btn { opacity: 0.8; }
+
+.ub-drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 14px;
+  text-align: center;
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 13px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.ub-drop svg { width: 28px; height: 28px; color: var(--text-muted); }
+.ub-drop.ub-over { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.08); }
+
+.ub-panel {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+}
+.ub-panel.ub-ok { border-color: rgba(var(--success-rgb), 0.4); background: rgba(var(--success-rgb), 0.08); }
+.ub-panel.ub-ok strong { color: var(--success); }
+.ub-panel.ub-err { border-color: rgba(var(--danger-rgb), 0.4); background: rgba(var(--danger-rgb), 0.07); }
+.ub-panel.ub-err strong { color: var(--danger); }
+.ub-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ub-file { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; min-width: 0; }
+.ub-num { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ub-small { font-size: 12px; color: var(--text-muted); }
+.ub-note { color: var(--warning); font-weight: 500; }
+.ub-acts { display: flex; flex-wrap: wrap; gap: 14px; }
+.ub-link {
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  justify-self: start;
+}
+.ub-link:hover { text-decoration: underline; }
+
+.ub-bar { position: relative; display: block; height: 8px; border-radius: 99px; overflow: hidden; background: rgba(var(--accent-rgb), 0.14); }
+.ub-bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 99px; background: var(--accent); transition: width 0.2s ease; }
+.ub-bar.ub-busy i { width: 35%; animation: ub-slide 1.3s ease-in-out infinite; }
+.ub-bar.ub-mini { width: 56px; height: 6px; background: color-mix(in srgb, currentColor 30%, transparent); }
+.ub-bar.ub-mini i { background: currentColor; }
+@keyframes ub-slide { 0% { left: -35%; } 100% { left: 100%; } }
+
+.ub-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ub-steps li { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
+.ub-steps li::before { content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border); }
+.ub-steps li.ub-done { color: var(--text); }
+.ub-steps li.ub-done::before { background: var(--success); border-color: var(--success); }
+.ub-steps li.ub-now { color: var(--text); font-weight: 600; }
+.ub-steps li.ub-now::before { border-color: var(--accent); border-top-color: transparent; animation: ub-spin 0.8s linear infinite; }
+@keyframes ub-spin { to { transform: rotate(360deg); } }
+
+.ub-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: min(360px, calc(100vw - 32px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.35);
+}
+.ub-pop .ub-panel { padding-right: 34px; }
+.ub-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ub-close:hover { background: var(--surface-alt); color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ub-bar.ub-busy i { animation: none; width: 100%; opacity: 0.5; }
+  .ub-steps li.ub-now::before { animation: none; }
+}
+@media print { .ub-pop { display: none; } }

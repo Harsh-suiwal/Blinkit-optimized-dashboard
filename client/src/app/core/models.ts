@@ -852,3 +852,13 @@ export interface BrandNote {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Extra settings for an upload call in ApiService (shared/upload-box.component.ts fills them in). */
+export interface UploadOptions {
+  /** Bytes of the file sent so far, from HttpClient's reportProgress. */
+  onProgress?: (loaded: number, total: number) => void;
+  /** Aborting it cancels the request (only useful while the file is still being sent). */
+  signal?: AbortSignal;
+  /** Adds ?force=1: uploads again a file the duplicate guard already saw today. */
+  force?: boolean;
+}

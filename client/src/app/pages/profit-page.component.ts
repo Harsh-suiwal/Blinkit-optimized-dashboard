@@ -4,6 +4,7 @@ import { AuthService } from '../core/auth.service';
 import { money, number } from '../core/formatters';
 import { ProfitGroup, ProfitProductField, ProfitSettings, ProfitView, ProfitViewInputProduct } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
+import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
 
 /**
  * Net profit or loss for the brand picked in the sidebar, for any mix of months, products and cities. Admin only.
@@ -12,13 +13,14 @@ import { UiStateService } from '../core/ui-state.service';
  */
 @Component({
   selector: 'app-profit-page',
+  imports: [UploadBoxComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>Profit</h1><span class="muted">{{ brand() || 'Pick a brand' }}</span></div></div>
       @if (isAdmin() && brand()) {
         <div class="topbar-right">
           <label class="feeder-option" title="Untick to leave the Advertising spend out of the costs"><input type="checkbox" [checked]="includeAds()" (change)="toggleAds()"><span>Include ad spend</span></label>
-          <label class="upload-btn" title="Blinkit Product Listing report: fills MRP, selling price and commission %">Upload listing report<input type="file" accept=".xlsx,.xls" hidden (change)="uploadCosts($event)"></label>
+          <app-upload-box label="Upload listing report" tooltip="Blinkit Product Listing report: fills MRP, selling price and commission %" accept=".xlsx,.xls" [run]="uploadRun" />
         </div>
       }
     </header>
@@ -166,7 +168,7 @@ import { UiStateService } from '../core/ui-state.service';
         <section class="table-wrap compare-table listing-section">
           <div class="listing-head">
             <h3>Listing</h3>
-            @if (isAdmin()) { <label class="upload-btn" title="Blinkit Product Listing report (.xlsx)">Upload listing report<input type="file" accept=".xlsx,.xls" hidden (change)="uploadCosts($event)"></label> }
+            @if (isAdmin()) { <app-upload-box label="Upload listing report" tooltip="Blinkit Product Listing report (.xlsx)" accept=".xlsx,.xls" [run]="uploadRun" /> }
           </div>
           <p class="muted">Upload Blinkit's Product Listing report to fill MRP, selling price and commission % for every product at once, or type them yourself. Discount and fees are worked out for you. This table feeds the report's "Catalogue and fee structure" section; it never changes the profit above.</p>
           @if (d.inputs.products.length) {
@@ -435,31 +437,22 @@ export class ProfitPageComponent {
     return next.length === all.length ? null : next;
   }
 
-  async uploadCosts(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
+  /** Used by the shared upload boxes (progress, result and errors are shown there). */
+  readonly uploadRun: UploadRun = async (file, ctx) => {
     const brand = this.brand();
-    if (!file || !brand) return;
-    this.setStatus('Uploading cost sheet…');
-    try {
-      const result = await this.api.uploadBrandCosts(brand, file);
-      const skipped = result.skippedRows ? `, ${result.skippedRows} rows skipped` : '';
-      if (result.kind === 'listing') {
-        await this.load(true);
-        const sold = new Set((this.data()?.inputs.products ?? []).map((p) => this.nameKey(p.productName)));
-        const matched = (result.names ?? []).filter((n) => sold.has(this.nameKey(n))).length;
-        const note = matched < result.productCount ? ` ${result.productCount - matched} not sold yet in this brand's sales, so they are stored but not shown.` : '';
-        this.setStatus(`Listing report read: ${result.productCount} products${skipped}, ${matched} filled in the table below.${note}`, 'success');
-      } else {
-        this.setStatus(`Saved costs for ${result.productCount} products${skipped}.`, 'success');
-        await this.load(true);
-      }
-    } catch (error) {
-      this.setStatus((error as Error).message, 'error');
-    } finally {
-      input.value = '';
+    if (!brand) throw new Error('Pick a brand first.');
+    const result = await this.api.uploadBrandCosts(brand, file, ctx.options);
+    const skipped = result.skippedRows ? `, ${result.skippedRows} rows skipped` : '';
+    if (result.kind === 'listing') {
+      await this.load(true);
+      const sold = new Set((this.data()?.inputs.products ?? []).map((p) => this.nameKey(p.productName)));
+      const matched = (result.names ?? []).filter((n) => sold.has(this.nameKey(n))).length;
+      const note = matched < result.productCount ? `${result.productCount - matched} not sold yet in this brand's sales, so they are stored but not shown.` : undefined;
+      return { type: 'success', text: `Listing report read: ${result.productCount} products${skipped}, ${matched} filled in the table below.`, note };
     }
-  }
+    await this.load(true);
+    return { type: 'success', text: `Saved costs for ${result.productCount} products${skipped}.` };
+  };
 
   /** Same matching rule as the server: case, spaces and punctuation ignored. */
   private nameKey(name: string) { return String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''); }

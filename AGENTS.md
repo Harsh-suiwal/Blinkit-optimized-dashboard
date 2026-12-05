@@ -42,7 +42,7 @@ client/src/app/
   core/    api.service (ALL http), auth.guard, auth.service, feeder-map.ts, formatters.ts, models.ts, product-months.logic.ts, ui-state.service
   layout/  app-shell.component (sidebar+header+outlet)
   pages/   brand-overview-page | inventory-page | sales-page | product-months (the Sales "Month by month" tab) | monthly-page | campaign-page (.component.ts)
-  shared/  brand-mark.component, brand-filter.component (brand chip bar)
+  shared/  brand-mark.component, brand-filter.component (brand chip bar), upload-box.component (every report upload)
 public/                static login page only: login.html, login.js, style.css (legacy dashboard files removed)
 data/ (gitignored; legacy JSON, read only by the migration script)   uploads/ (temp, auto-cleaned)
 ```
@@ -74,6 +74,7 @@ Routes: `/app/overview` (default), `/app/sales-performance` (Sales), `/app/inven
 - Writes: `requireAdmin`. Reads: `requireAuth`.
 - Every delete returns what's needed for undo; keep its `restore` endpoint in sync.
 - Angular: standalone only, signals, HTTP only via `ApiService`, types in `models.ts`. Login stays static HTML.
+- Uploads (Dec 2026): every report upload goes through `shared/upload-box.component.ts` (`variant="full"` with a drop area on the Uploads page, `compact` in page top bars: the button shows the %, then "Processing… Ns", and a box under it keeps the result until closed). The page passes `[run]`, a function `(file, ctx) => UploadResult` that calls the ApiService upload method with `ctx.options` (HttpClient `reportProgress`, an AbortSignal for Cancel while the file is still being sent, `force` for "Upload it again anyway") and returns its own result sentence. `ctx.step()` only for steps that really happen (Advertising: check, then save); the server does not report its own progress, so processing shows elapsed seconds. Same-day duplicates return `DUPLICATE_UPLOAD` (or the page's own wording). Client checks file type and the 25 MB limit (`MAX_UPLOAD_BYTES`) before sending. Styles: "Upload box" block at the end of `public/style.css`.
 - Never expose/log `SUPABASE_SERVICE_KEY`; never commit `.env`.
 - New env var → update `.env.example`. New endpoint → update this file.
 

@@ -9,6 +9,7 @@ import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
 import { FEEDER_CITY_MAP, feederCities } from '../core/feeder-map';
 import { ProductMonthsComponent } from './product-months.component';
+import { DUPLICATE_UPLOAD, UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
 
 type ProductSortKey = 'productName' | 'revenue' | 'units' | 'orderCount' | 'avgOrderValue' | 'topCity';
 type ProductCitySortKey = 'city' | 'revenue' | 'sharePct' | 'units' | 'orderCount' | 'avgOrderValue';
@@ -17,12 +18,12 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
 
 @Component({
   selector: 'app-sales-page',
-  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent],
+  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent, UploadBoxComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ view() === 'months' ? 'Sales by month' : view() === 'product' ? 'Sales by product' : 'Sales by city' }}</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
-        @if (canUpload()) { <label class="upload-btn">Upload Sales Report<input type="file" accept=".xlsx" hidden (change)="upload($event)"></label> }
+        @if (canUpload()) { <app-upload-box label="Upload Sales Report" accept=".xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="getSheet()">Get Sheet</button> }
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
       </div>
@@ -452,20 +453,15 @@ export class SalesPageComponent implements OnInit {
     return `${arrow} ${Math.abs(row.revenueChangePct)}%`;
   }
 
-  async upload(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    this.setStatus('Uploading...', '');
-    try {
-      const result = await this.api.uploadSales(file);
-      this.selectedMonth.set(''); // show what was just uploaded
-      this.setStatus(`Uploaded successfully - ${result.orderRowCount} order rows for ${(result.brands ?? []).join(', ') || 'your brands'}.`, 'success');
-      this.ui.refreshLookups();
-      await this.load();
-    } catch (error) { this.setStatus(this.message(error), 'error'); }
-    finally { input.value = ''; }
-  }
+  /** Used by the shared upload box (progress, result and errors are shown there). */
+  readonly uploadRun: UploadRun = async (file, ctx) => {
+    const result = await this.api.uploadSales(file, ctx.options);
+    if (result.duplicate) return DUPLICATE_UPLOAD;
+    this.selectedMonth.set(''); // show what was just uploaded
+    this.ui.refreshLookups();
+    await this.load();
+    return { type: 'success', text: `Uploaded successfully - ${result.orderRowCount} order rows for ${(result.brands ?? []).join(', ') || 'your brands'}.` };
+  };
 
   async deleteCity(row: CityRow) {
     if (this.pendingDelete() !== row.city) {
@@ -588,4 +584,4 @@ export class SalesPageComponent implements OnInit {
   private setStatus(value: string, type: 'success' | 'error' | '') { this.status.set(value); this.statusType.set(type); }
   private message(error: unknown) { return error instanceof Error ? error.message : 'The request failed.'; }
   private isTyping(target: EventTarget | null) { const tag = (target as HTMLElement | null)?.tagName; return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'; }
-}
+}

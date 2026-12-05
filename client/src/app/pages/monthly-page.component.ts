@@ -4,6 +4,7 @@ import { AuthService } from '../core/auth.service';
 import { money, number } from '../core/formatters';
 import { MonthMetrics, SalesMonth, SalesMonthColumn, SalesMonthComparison } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
+import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
 
 type Metric = 'revenue' | 'orderCount' | 'units' | 'avgOrderValue';
 type SortKey = 'name' | 'change' | string; // string = a month key
@@ -28,11 +29,12 @@ const METRICS: { key: Metric; label: string }[] = [
 /** Month-on-month sales for the brand picked in the sidebar (or all brands combined). */
 @Component({
   selector: 'app-monthly-page',
+  imports: [UploadBoxComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>Trends</h1><span class="muted">{{ brand() || 'All brands combined' }}</span></div></div>
       @if (isAdmin()) {
-        <div class="topbar-right"><label class="upload-btn">Upload monthly sales report<input type="file" accept=".xlsx,.xls" hidden (change)="upload($event)"></label></div>
+        <div class="topbar-right"><app-upload-box label="Upload monthly sales report" accept=".xlsx,.xls" [run]="uploadRun" /></div>
       }
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">
@@ -256,29 +258,17 @@ export class MonthlyPageComponent {
   sortCities(key: SortKey) { this.citySort.set(this.nextSort(this.citySort(), key)); }
   sortProducts(key: SortKey) { this.productSort.set(this.nextSort(this.productSort(), key)); }
 
-  async upload(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
+  /** Used by the shared upload box (progress, result and errors are shown there). */
+  readonly uploadRun: UploadRun = async (file, ctx) => {
     this.undoSlot.set(null);
-    this.setStatus('Uploading…', '');
-    try {
-      const result = await this.api.uploadSalesMonth(file);
-      if (result.duplicate) {
-        this.setStatus('This file was already uploaded today, so nothing changed.', '');
-        return;
-      }
-      const saved = (result.months ?? []).map((m) => `${m.label} for ${m.brandName} (${number(m.orderCount)} unique orders)`).join(', ');
-      const skipped = result.skippedRows ? ` ${result.skippedRows} rows had no readable order date and were left out.` : '';
-      this.setStatus(`Saved ${saved}.${skipped}`, 'success');
-      this.ui.refreshLookups();
-      await this.loadMonths(this.brand(), false);
-    } catch (error) {
-      this.setStatus(this.message(error), 'error');
-    } finally {
-      input.value = '';
-    }
-  }
+    const result = await this.api.uploadSalesMonth(file, ctx.options);
+    if (result.duplicate) return { type: 'duplicate', text: 'This file was already uploaded today, so nothing changed.' };
+    const saved = (result.months ?? []).map((m) => `${m.label} for ${m.brandName} (${number(m.orderCount)} unique orders)`).join(', ');
+    const skipped = result.skippedRows ? `${result.skippedRows} rows had no readable order date and were left out.` : undefined;
+    this.ui.refreshLookups();
+    await this.loadMonths(this.brand(), false);
+    return { type: 'success', text: `Saved ${saved}.`, note: skipped };
+  };
 
   async deleteMonth(month: SalesMonth) {
     const brand = this.brand();
@@ -388,4 +378,4 @@ export class MonthlyPageComponent {
 
   private setStatus(value: string, type: 'success' | 'error' | '') { this.status.set(value); this.statusType.set(type); }
   private message(error: unknown) { return error instanceof Error ? error.message : 'The request failed.'; }
-}
+}
