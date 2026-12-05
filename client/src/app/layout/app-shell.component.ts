@@ -4,10 +4,11 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { UiStateService } from '../core/ui-state.service';
+import { BrandNotesComponent } from '../shared/brand-notes.component';
 
 @Component({
   selector: 'app-shell',
-  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent],
   template: `
     @if (!ui.presenting()) {
     <nav class="sidebar" [class.collapsed]="ui.collapsed()">
@@ -98,6 +99,8 @@ import { UiStateService } from '../core/ui-state.service';
         <router-outlet />
       }
     </main>
+    <!-- Brand notes: hinge on the right edge on every page; internal remarks, so not while presenting -->
+    @if (ui.focusedBrand() && !ui.presenting() && !noBrandAssigned()) { <app-brand-notes [brand]="ui.focusedBrand()" /> }
   `,
 })
 export class AppShellComponent implements OnInit {

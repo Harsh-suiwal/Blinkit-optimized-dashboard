@@ -180,6 +180,33 @@ export interface CampaignRow extends CampaignMetrics {
   tier?: 'top' | 'low' | 'mid' | string;
 }
 
+/** A keyword / category or a campaign judged by parser/keywordVerdict.js (GET /api/campaign-keywords). */
+export interface KeywordJudgement {
+  verdict: KeywordVerdict;
+  decision: string;   // Good, Promising, Tweak, Stop, Too early
+  signal: string;     // why, e.g. "₹2340 spent, no sales"
+  action: string;
+}
+
+export interface CampaignKeywordRow extends KeywordJudgement {
+  key: string;        // sheetType|campaignId, the campaign list's row key
+  campaignName: string;
+  sheetType: CampaignSheetType;
+  targetingType: string;
+  targetingValue: string;
+  adSpend: number;
+  sales: number;
+  qtySold: number;
+  roas: number | null;
+}
+
+export interface CampaignKeywords {
+  periodKey: string | null;
+  rules: { targetRoas: number; stopRoas: number; minSpend: number; minSales: number };
+  keywords: CampaignKeywordRow[];
+  campaigns: (KeywordJudgement & { key: string })[];
+}
+
 export interface CampaignBrandRow extends CampaignMetrics {
   brandName: string;
   campaignCount: number;
@@ -804,4 +831,24 @@ export interface StrategyScorecard {
   last: { at: string; source: StrategySource; product: string; modules: string[]; model: string; builtin: boolean } | null;
   talkingPoints: string[];
   assumptions: string[];
+}
+
+/**
+ * One note on a brand (GET /api/brand-notes), tied to the user who wrote it. canEdit: this account wrote it, or is an admin.
+ * canHide: this account is an admin. Hidden notes are sent to admins only; hiddenBy / hiddenAt say who hid it and when.
+ */
+export interface BrandNote {
+  id: string;
+  brand: string;
+  body: string;
+  urgent: boolean;
+  author: string;
+  mine: boolean;
+  canEdit: boolean;
+  canHide: boolean;
+  hidden: boolean;
+  hiddenBy: string;
+  hiddenAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }

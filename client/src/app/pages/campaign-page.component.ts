@@ -2,11 +2,13 @@
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
+import { AdStockCheck, buildAdStockCheck, buildNonPerforming, NonPerformingCheck, readHiddenFeeders } from '../core/ad-stock-check';
 import { selectionTotals } from '../core/campaign-selection';
 import { brandFor, compareValues, money, number } from '../core/formatters';
 import {
-  CampaignBrandRow, CampaignDailyPoint, CampaignDailyRow, CampaignPeriod, CampaignRow, CampaignSheetFilter,
+  CampaignBrandRow, CampaignDailyPoint, CampaignDailyRow, CampaignKeywords, CampaignPeriod, CampaignRow, CampaignSheetFilter,
   CampaignSheetType, CampaignSummary, CampaignTargetingRow, CampaignUploadPlanItem, CampaignUploadPreview, CampaignUploadResult,
+  ProductRow,
 } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
@@ -183,6 +185,82 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       @if (!displayedRows().length) { <p class="muted">{{ emptyMessage() }}</p> }
     </section>
 
+    <section class="ad-waste" aria-labelledby="adWasteTitle">
+      <h2 id="adWasteTitle" class="section-title">Wasted ad spend <span class="muted">{{ periodLabel() }} ads @if (stockDate()) { · stock from {{ stockDate() }} } @if (selection().count) { · {{ selection().count }} selected }</span></h2>
+      @if (wasteTiles(); as t) {
+        <div class="cards ad-waste-cards">
+          <div class="card"><div class="card-label">Total wasted</div><div class="card-value" [class.ad-bad]="t.total > 0">{{ money(t.total) }}</div><div class="ad-waste-sub">{{ t.sharePct === null ? 'n/a' : t.sharePct + '%' }} of {{ money(t.spend) }} spent</div></div>
+          <div class="card"><div class="card-label">On out-of-stock products</div><div class="card-value">{{ stockRows().length ? money(t.outSpend) : 'n/a' }}</div><div class="ad-waste-sub">@if (stockRows().length) { Out of stock in every feeder · {{ t.products }} {{ t.products === 1 ? 'product' : 'products' }} short @if (t.partlyOutSpend > 0) { · {{ money(t.partlyOutSpend) }} more on products out in some feeders } } @else { No stock report yet }</div></div>
+          <div class="card"><div class="card-label">On non-performing keywords</div><div class="card-value">{{ money(t.keywordSpend) }}</div><div class="ad-waste-sub">{{ t.keywordCount }} {{ t.keywordCount === 1 ? 'keyword or category' : 'keywords or categories' }}</div></div>
+          <div class="card"><div class="card-label">On non-performing campaigns</div><div class="card-value">{{ money(t.campaignSpend) }}</div><div class="ad-waste-sub">{{ t.campaignCount }} {{ t.campaignCount === 1 ? 'campaign' : 'campaigns' }}</div></div>
+        </div>
+      }
+      <div class="ad-waste-tabs" role="tablist">
+        <button type="button" role="tab" class="sheet-tab" [class.active]="wasteTab() === 'stock'" [attr.aria-selected]="wasteTab() === 'stock'" (click)="wasteTab.set('stock')">Out of stock ({{ waste().products.length }})</button>
+        <button type="button" role="tab" class="sheet-tab" [class.active]="wasteTab() === 'perf'" [attr.aria-selected]="wasteTab() === 'perf'" (click)="wasteTab.set('perf')">Non-performing ({{ nonPerforming().rows.length }})</button>
+      </div>
+      @if (wasteTab() === 'stock') {
+        @if (!stockRows().length) {
+          <p class="muted">Upload a stock report to check this period's ad spend against stock.</p>
+        } @else {
+          @let w = waste();
+            @if (w.products.length) {
+              <div class="ad-waste-scroll">
+                <table class="ad-waste-table"><thead><tr><th>Product</th><th>Feeder (cities)</th><th>Stock status</th><th>Ad spend</th><th>Action</th></tr></thead><tbody>
+                  @for (product of w.products; track product.brandName + '|' + product.productName) {
+                    @for (loc of product.locations; track loc.warehouseName; let first = $first) {
+                      <tr [class.ad-waste-group]="first">
+                        @if (first) {
+                          <td class="ad-waste-product" [attr.rowspan]="product.locations.length"><div>{{ product.productName }}</div><div class="muted ad-waste-meta">{{ product.outEverywhere ? 'Out of stock in every feeder' : product.locations.length + ' of ' + (product.locations.length + product.okCount) + ' feeders short' }}</div></td>
+                        }
+                        <td [title]="loc.warehouseName"><div>{{ loc.label }}</div>@if (loc.cities) { <div class="muted ad-waste-meta">{{ loc.cities }}</div> }</td>
+                        <td class="ad-waste-center"><span class="status-pill" [class]="'status-' + loc.health.key" [title]="loc.health.tip">{{ loc.health.label }}</span></td>
+                        @if (first) {
+                          <td class="ad-waste-center" [attr.rowspan]="product.locations.length" [title]="product.campaigns.join(', ')"><div>{{ money(product.adSpend) }}</div><div class="muted ad-waste-meta">{{ product.campaigns.length }} {{ product.campaigns.length === 1 ? 'campaign' : 'campaigns' }}</div></td>
+                        }
+                        <td class="ad-waste-center"><span class="ad-waste-action" [class.ad-bad]="loc.kind === 'out'">{{ loc.action }}</span></td>
+                      </tr>
+                    }
+                  }
+                </tbody></table>
+              </div>
+              <p class="muted ad-waste-note">Blinkit's ad report has no city, so each product's ad spend is shown once, beside the feeders where its stock is short. Status follows the Stock tab's rule (60 days of stock).</p>
+            } @else {
+              <p class="muted">No ad spend went to a product that is out of stock or low.</p>
+            }
+            @if (w.unlinked.length) {
+              <details class="ad-waste-unlinked">
+                <summary>{{ w.unlinked.length }} {{ w.unlinked.length === 1 ? 'campaign' : 'campaigns' }} ({{ money(w.unlinkedSpend) }}) could not be linked to a product by name, so they are not counted above</summary>
+                <ul>@for (item of w.unlinked; track item.campaignName) { <li><span>{{ item.campaignName }}</span> <span class="muted">{{ money(item.adSpend) }} · {{ item.reason }}</span></li> }</ul>
+              </details>
+            }
+            @if (w.hiddenFeeders) { <p class="muted ad-waste-note">{{ w.hiddenFeeders }} {{ w.hiddenFeeders === 1 ? 'feeder' : 'feeders' }} switched off on the Stock tab {{ w.hiddenFeeders === 1 ? 'is' : 'are' }} left out.</p> }
+        }
+      } @else {
+        @let np = nonPerforming();
+        @if (np.rows.length) {
+          <div class="ad-waste-scroll">
+            <table class="ad-waste-table"><thead><tr><th>Keyword / campaign</th><th>Campaign</th><th>Spend</th><th>Units sold</th><th>ROAS</th><th>Why</th><th>Action</th></tr></thead><tbody>
+              @for (row of np.rows; track row.key) {
+                <tr [class.ad-waste-campaign-row]="row.kind === 'campaign'">
+                  <td class="ad-waste-product"><div>{{ row.name }} @if (row.detail) { <span class="muted ad-waste-meta">{{ row.detail }}</span> }</div></td>
+                  <td [title]="row.campaignName">{{ row.kind === 'campaign' ? '-' : row.campaignName }}</td>
+                  <td class="ad-waste-center">{{ money(row.adSpend) }}</td>
+                  <td class="ad-waste-center">{{ number(row.qtySold) }}</td>
+                  <td class="ad-waste-center">{{ roas(row.roas) }}</td>
+                  <td class="ad-waste-why">{{ row.why }}</td>
+                  <td class="ad-waste-center"><span class="ad-waste-action" [class.ad-bad]="row.stop" [class.ad-warn]="!row.stop">{{ row.action }}</span></td>
+                </tr>
+              }
+            </tbody></table>
+          </div>
+        } @else {
+          <p class="muted">No keyword or campaign is below the {{ np.targetRoas }}x benchmark after spending ₹{{ np.minSpend }}.</p>
+        }
+        <p class="muted ad-waste-note">Non-performing = spent at least ₹{{ np.minSpend }} and no sales or ROAS below the {{ np.targetRoas }}x benchmark (the same rules as the Reports keyword scorecard). A whole campaign is one row only when none of its keywords reach the benchmark; otherwise only its weak keywords are listed. Campaigns of products out of stock everywhere are counted under Out of stock, not here.</p>
+      }
+    </section>
+
     @if (brandSummaries().length > 1 && !ui.focusedBrand()) {
       <section class="table-wrap">
         <h2 class="section-title">Brand Performance <span class="muted">(click a brand to drill in; tick 2+ to compare)</span></h2>
@@ -318,6 +396,29 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
   readonly detailLoading = signal(false);
   readonly detailTargeting = signal<CampaignTargetingRow[]>([]);
   readonly detailDaily = signal<CampaignDailyRow[]>([]);
+  /** Wasted ad spend: the latest stock rows for the brand in view, cross-checked with the campaigns in scope (ticked, or all shown). */
+  readonly stockRows = signal<ProductRow[]>([]);
+  readonly stockDate = signal('');
+  readonly hiddenFeeders = signal<string[]>([]);
+  readonly waste = computed<AdStockCheck>(() => buildAdStockCheck(this.scopeRows(), this.stockRows(), this.hiddenFeeders()));
+  /** Keyword / campaign verdicts for the period on screen (GET /api/campaign-keywords), and which list is open. */
+  readonly keywordData = signal<CampaignKeywords | null>(null);
+  readonly wasteTab = signal<'stock' | 'perf'>('stock');
+  readonly nonPerforming = computed<NonPerformingCheck>(() =>
+    buildNonPerforming(this.scopeRows(), this.keywordData(), this.stockRows().length ? this.waste().outCampaignKeys : []));
+  /** The four tiles. Total wasted = out of stock everywhere + non-performing (no spend is counted twice). */
+  readonly wasteTiles = computed(() => {
+    const w = this.waste();
+    const np = this.nonPerforming();
+    const outSpend = this.stockRows().length ? w.outSpend : 0;
+    const total = Math.round((outSpend + np.keywordSpend + np.campaignSpend) * 100) / 100;
+    return {
+      total, spend: w.totalSpend, sharePct: w.totalSpend > 0 ? Math.round((total / w.totalSpend) * 1000) / 10 : null,
+      outSpend, partlyOutSpend: w.partlyOutSpend, products: w.products.length,
+      keywordSpend: np.keywordSpend, keywordCount: np.keywordCount, campaignSpend: np.campaignSpend, campaignCount: np.campaignCount,
+    };
+  });
+  readonly periodLabel = computed(() => this.periods().find((p) => p.periodKey === this.selectedPeriod())?.periodLabel ?? '');
 
   // Product focus matches by campaign name; brand focus is resolved server-side.
   private readonly productMatch = computed(() => {
@@ -873,6 +974,8 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
       this.allBrands.set(data.allBrands || []);
       this.knownBrands.set((await this.api.brandNames()).brands);
       this.lastUpdated.set(data.date ? `Last updated: ${data.date}` : 'No campaign report uploaded yet');
+      await this.loadKeywords();
+      if (scan) await this.loadStock();
       if (scan) {
         const brand = this.ui.focusedBrand();
         if (!brand) this.brandScan.set(null);
@@ -884,6 +987,32 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
         }
       }
     } catch (error) { this.setStatus(this.message(error), 'error'); }
+  }
+
+  /** Keyword and campaign verdicts for the period, brand and sheet type on screen. A failure only empties the Non-performing list. */
+  private async loadKeywords() {
+    const periodKey = this.selectedPeriod();
+    if (!periodKey) { this.keywordData.set(null); return; }
+    try {
+      this.keywordData.set(await this.api.campaignKeywords(periodKey, this.ui.focusedBrand(), this.sheetType()));
+    } catch {
+      this.keywordData.set(null);
+    }
+  }
+
+  /** Latest stock for the brand in view (all brands when none is picked). A failure only empties the wasted ad spend section. */
+  private async loadStock() {
+    const brand = this.ui.focusedBrand();
+    try {
+      const data = await this.api.products(brand || undefined);
+      if (brand !== this.ui.focusedBrand()) return; // the brand changed while loading
+      this.stockRows.set(data.rows || []);
+      this.stockDate.set((brand && data.brandUploads?.[brand]?.date) || data.date || '');
+    } catch {
+      this.stockRows.set([]);
+      this.stockDate.set('');
+    }
+    this.hiddenFeeders.set(readHiddenFeeders());
   }
 
   /** The newest period (the one on screen first) in which the picked brand has campaigns, in any sheet type; null when it has none at all. */

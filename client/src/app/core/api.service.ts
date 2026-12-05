@@ -6,6 +6,7 @@ import {
   CampaignBrandRow,
   CampaignDailyPoint,
   CampaignDailyRow,
+  CampaignKeywords,
   CampaignPeriod,
   CampaignRow,
   CampaignSheetFilter,
@@ -45,6 +46,7 @@ import {
   UploadsOverview,
   UploadUndoResult,
   BrandReport,
+  BrandNote,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -84,8 +86,9 @@ export class ApiService {
     return this.delete<{ brands: string[] }>(`/api/users/brands?name=${encodeURIComponent(name)}`);
   }
 
-  products() {
-    return this.get<{ date: string | null; brandUploads?: Record<string, BrandUpload>; rows: ProductRow[] }>('/api/products');
+  /** Stock rows; ?brand= keeps that brand only (used by the Advertising tab's wasted ad spend check). */
+  products(brand?: string) {
+    return this.get<{ date: string | null; brandUploads?: Record<string, BrandUpload>; rows: ProductRow[] }>(`/api/products${this.brandQuery(brand)}`);
   }
 
 
@@ -178,6 +181,11 @@ export class ApiService {
 
   campaignBrands(periodKey?: string, sheetType?: CampaignSheetFilter) {
     return this.get<{ periodKey: string | null; brands: { brandName: string; adSpend: number; campaignCount: number }[] }>(`/api/campaign-brands${this.campaignQuery(periodKey, undefined, sheetType)}`);
+  }
+
+  /** Every keyword / category and campaign of the period with its verdict (the Advertising tab's wasted ad spend check). */
+  campaignKeywords(periodKey: string, brand?: string, sheetType?: CampaignSheetFilter) {
+    return this.get<CampaignKeywords>(`/api/campaign-keywords${this.campaignQuery(periodKey, brand, sheetType)}`);
   }
 
   campaignDetail(periodKey: string, sheetType: CampaignSheetType, campaignId: string) {
@@ -321,6 +329,28 @@ export class ApiService {
   /** Several ticked products added together, month by month. */
   productMonthSet(brand: string, products: string[]) {
     return this.post<ProductMonthDetail>('/api/product-month-detail', { brand, products });
+  }
+
+  /** The brand's notes, urgent first, then newest first. */
+  brandNotes(brand: string) {
+    return this.get<{ brand: string; notes: BrandNote[] }>(`/api/brand-notes?brand=${encodeURIComponent(brand)}`);
+  }
+
+  addBrandNote(brand: string, body: string, urgent: boolean) {
+    return this.post<{ note: BrandNote }>('/api/brand-notes', { brand, body, urgent });
+  }
+
+  /** Changes the text and/or the urgent flag (the note's author or an admin); hidden: admins only. */
+  updateBrandNote(note: BrandNote, changes: { body?: string; urgent?: boolean; hidden?: boolean }) {
+    return this.patch<{ note: BrandNote }>(`/api/brand-notes/${encodeURIComponent(note.id)}`, { brand: note.brand, ...changes });
+  }
+
+  deleteBrandNote(note: BrandNote) {
+    return this.delete<{ ok: boolean; removed: BrandNote }>(`/api/brand-notes/${encodeURIComponent(note.id)}?brand=${encodeURIComponent(note.brand)}`);
+  }
+
+  restoreBrandNote(note: BrandNote) {
+    return this.post<{ ok: boolean; note?: BrandNote }>('/api/brand-notes/restore', { brand: note.brand, note });
   }
 
   /** What is uploaded for each brand, and which uploads can be undone (admin only). */

@@ -334,6 +334,30 @@ function getCampaignDetail(store, { periodKey, sheetType, campaignId }) {
 }
 
 /**
+ * One entry per campaign x keyword/category (Product Boosting: targeting value; Product Recommendation: the
+ * category, which is its targeting type). `key` is the campaign list's row key (sheetType|campaignId).
+ * Used by the Advertising tab's wasted ad spend check.
+ */
+function aggregateByTargeting(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = `${row.sheetType}|${row.campaignId}`;
+    const id = `${key}|${row.targetingType}|${row.targetingValue}`;
+    if (!groups.has(id)) {
+      groups.set(id, { key, campaignName: row.campaignName, sheetType: row.sheetType, targetingType: row.targetingType, targetingValue: row.targetingValue, totals: emptyTotals() });
+    }
+    addRow(groups.get(id).totals, row);
+  }
+  return Array.from(groups.values()).map((g) => {
+    const t = finalizeTotals(g.totals);
+    return {
+      key: g.key, campaignName: g.campaignName, sheetType: g.sheetType, targetingType: g.targetingType, targetingValue: g.targetingValue,
+      adSpend: t.adSpend, sales: t.sales, qtySold: t.qtySold, roas: t.roas,
+    };
+  });
+}
+
+/**
  * One entry per campaign per day, for the Advertising trend chart. `key` matches the campaign list's row key
  * (sheetType|campaignId), so the page can add up only the campaigns it is showing or has ticked.
  */
@@ -393,6 +417,7 @@ module.exports = {
   aggregateByCampaign,
   aggregateByBrand,
   aggregateDailyByCampaign,
+  aggregateByTargeting,
   getCampaignDetail,
   listCampaignBrands,
 };

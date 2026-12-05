@@ -4975,3 +4975,366 @@ table#campaignListTable :is(th, td).ad-clip {
 
 .listing-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .listing-head h3 { margin: 0; }
+
+/* ==========================================================================================================
+   Advertising > Wasted ad spend (Dec 2026): ad spend on products that are out of stock or low (core/ad-stock-check.ts).
+   Header row and Product column stay in view while the box scrolls; Stock status, Ad spend and Action are centred.
+   ========================================================================================================== */
+.ad-waste {
+  margin: 16px 24px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ad-waste .section-title { margin: 0 0 4px; }
+
+.cards.ad-waste-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 8px 0 14px;
+}
+
+.ad-waste-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ad-waste-scroll {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.ad-waste-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 0;
+}
+
+.ad-waste-table th,
+.ad-waste-table td {
+  padding: 8px 12px;
+  text-align: left;
+  vertical-align: middle;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.ad-waste-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-alt);
+  font-weight: 700;
+}
+
+.ad-waste-table td.ad-waste-product {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 220px;
+  font-weight: 600;
+}
+
+.ad-waste-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+}
+
+.ad-waste-table tr.ad-waste-group td { border-top: 2px solid var(--border); }
+
+.ad-waste-table th:nth-child(n + 3),
+.ad-waste-table .ad-waste-center {
+  text-align: center;
+}
+
+.ad-waste-meta {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.ad-waste-action {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ad-waste-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.ad-waste-unlinked {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.ad-waste-unlinked summary { cursor: pointer; }
+
+.ad-waste-unlinked ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+/* Out of stock / Non-performing switch (same look as the sheet tabs at the top) */
+.ad-waste-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+/* Non-performing: Tweak actions in amber, Stop in red (.ad-bad); a whole-campaign row is tinted */
+.ad-warn { color: var(--warning); }
+
+.ad-waste-table td.ad-waste-why {
+  min-width: 200px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ad-waste-table tr.ad-waste-campaign-row td {
+  background: var(--surface-alt);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .cards.ad-waste-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .cards.ad-waste-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ==========================================================================================================
+   Brand notes (Dec 2026): a hinge on the right edge of every page opens the notes drawer
+   (shared/brand-notes.component.ts, mounted in the app shell). Hover slides the hinge out, a click opens the drawer,
+   and the hinge can be dragged up and down (its top is set inline, in % of the window). Not while presenting. Tokens only.
+   ========================================================================================================== */
+.notes-hinge {
+  position: fixed;
+  right: 0;
+  z-index: 90;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 112px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+  box-shadow: -2px 2px 8px var(--shadow, rgba(0, 0, 0, 0.08));
+  cursor: pointer;
+  touch-action: none; /* a touch drag moves the hinge instead of scrolling the page */
+  user-select: none;
+  transition: width 0.18s ease, box-shadow 0.18s ease;
+}
+
+.notes-hinge.peek {
+  width: 44px;
+  box-shadow: -6px 4px 18px var(--shadow, rgba(0, 0, 0, 0.16));
+}
+
+.notes-hinge.dragging { cursor: grabbing; transition: none; }
+.notes-hinge:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.notes-hinge-rest,
+.notes-hinge-peek {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.notes-hinge-peek { display: none; }
+.notes-hinge.peek .notes-hinge-rest { display: none; }
+.notes-hinge.peek .notes-hinge-peek { display: flex; }
+
+.notes-hinge-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--danger); }
+.notes-hinge-grip { width: 3px; height: 28px; border-radius: 3px; background: var(--text-muted); opacity: 0.5; }
+.notes-hinge-peek svg { width: 16px; height: 16px; }
+.notes-hinge-label { writing-mode: vertical-rl; font-size: 13px; font-weight: 700; }
+
+.notes-hinge-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notes-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 90;
+  width: min(400px, 100vw);
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: -12px 0 32px var(--shadow, rgba(0, 0, 0, 0.12));
+  animation: notes-drawer-in 0.18s ease-out;
+}
+
+.notes-drawer:focus { outline: none; }
+
+@keyframes notes-drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.notes-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.notes-drawer-head h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.notes-drawer-head .muted { font-size: 12px; }
+
+.notes-drawer-close {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface-alt);
+  cursor: pointer;
+}
+
+.notes-drawer-close svg { width: 16px; height: 16px; }
+.notes-drawer-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.notes-filters { display: flex; gap: 6px; padding: 12px 20px 0; }
+
+.notes-filter {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface-alt);
+  cursor: pointer;
+}
+
+.notes-filter.active { color: var(--surface); background: var(--text); border-color: var(--text); }
+
+.notes-drawer > .brand-note-error,
+.notes-drawer > .brand-note-undo { margin: 10px 20px 0; font-size: 13px; }
+.brand-note-error { color: var(--danger); }
+.brand-note-undo { color: var(--text-muted); }
+
+.notes-drawer-list { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 20px; }
+.notes-drawer-list > p.muted { margin: 4px 0 0; font-size: 13px; }
+
+.notes-drawer-form {
+  display: grid;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.notes-drawer-form > label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+
+.brand-note-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.brand-note-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.brand-note-form-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.notes-drawer .secondary-btn { padding: 6px 16px; font-size: 13px; }
+.notes-drawer .secondary-btn:disabled { opacity: 0.5; cursor: default; transform: none; box-shadow: none; }
+.notes-add-btn:not(:disabled) { color: #fff; background: var(--accent); border-color: var(--accent); }
+
+.brand-note-urgent { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+.brand-note-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+.brand-note {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.brand-note.urgent { border-color: rgba(var(--danger-rgb), 0.35); background: rgba(var(--danger-rgb), 0.05); }
+
+/* Hidden by an admin: only admins see these notes; shown dimmed with a dashed edge */
+.brand-note.is-hidden { opacity: 0.75; border-style: dashed; }
+
+.brand-note-body { font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.brand-note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.brand-note-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.brand-note > .brand-note-actions { margin-top: 8px; }
+.brand-note-actions .link-btn { padding: 0; font-size: 12px; font-weight: 600; }
+.brand-note-actions .link-btn:disabled { opacity: 0.5; cursor: default; }
+.brand-note-actions .brand-note-delete { color: var(--danger); }
+
+.note-urgent-tag,
+.note-hidden-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+.note-urgent-tag { color: #fff; background: var(--danger); }
+.note-hidden-tag { color: var(--text-muted); background: var(--surface-alt); border: 1px dashed var(--border); }
+
+@media print {
+  .notes-hinge,
+  .notes-drawer { display: none !important; }
+}

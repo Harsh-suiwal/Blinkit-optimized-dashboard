@@ -39,6 +39,7 @@ const {
   aggregateByCampaign: aggregateCampaigns,
   aggregateByBrand: aggregateCampaignsByBrand,
   aggregateDailyByCampaign: aggregateCampaignDaily,
+  aggregateByTargeting: aggregateCampaignTargeting,
   getCampaignDetail,
   listCampaignBrands,
 } = require('./parser/campaignStore');
@@ -73,6 +74,7 @@ const { profitFromView } = require('./parser/strategyScorecard');
 const { buildProductMonthDetail } = require('./parser/productMonthDetail');
 const { buildBrandReport } = require('./parser/brandReport');
 const { buildReportProfit } = require('./parser/reportProfit');
+const { classifyKeyword, publicRules: keywordRules } = require('./parser/keywordVerdict');
 
 const kv = require('./store/kv');
 const brandRegistry = require('./store/brandRegistry');
@@ -82,6 +84,7 @@ const { requireAuth } = require('./middleware/auth');
 const { loadAccount, brandGuard, requirePerm, canSeeBrand } = require('./middleware/access');
 const { createUsersRouter } = require('./routes/users');
 const { createStrategyRouter } = require('./routes/strategy');
+const { createBrandNotesRouter } = require('./routes/brandNotes');
 const accounts = require('./store/accounts');
 const authRoutes = require('./routes/auth');
 
@@ -246,6 +249,8 @@ function strategyBrandData(brand, { includeProfit }) {
     return { overview, stockRows, monthInfo, profit, rawMonthly, slots, costs: getBrandCosts(brand), adSpendByMonth: adSpendByMonthFor(brand), campaignStore: loadCampaignStore() };
 }
 app.use('/api/strategy', createStrategyRouter({ getBrandData: strategyBrandData }));
+// Brand notes on the Overview page (Supabase table brand_notes, see db/brand-notes.sql).
+app.use('/api/brand-notes', createBrandNotesRouter());
 
 // Preserve useful legacy URLs while moving the actual dashboard to Angular.
 app.get('/', (_req, res) => res.redirect('/app/'));
@@ -1585,6 +1590,23 @@ app.get('/api/campaign-detail', requireAuth, (req, res) => {
   const owned = store.rows.some((r) => String(r.campaignId) === String(campaignId) && r.sheetType === sheetType && sameBrand(r.brandName, brand));
   if (!req.account.perms.allBrands && !owned) return res.status(404).json({ error: 'Not found.' });
   res.json({ periodKey, ...getCampaignDetail(store, { periodKey, sheetType, campaignId }) });
+});
+
+// Wasted ad spend (Advertising tab): every keyword / category and every campaign of the period with its verdict from
+// parser/keywordVerdict.js (the same rules and 2.7x benchmark as the Reports keyword scorecard). The page decides
+// what to list; the benchmark is only ever read from keywordVerdict.js.
+app.get('/api/campaign-keywords', requireAuth, (req, res) => {
+  const store = loadCampaignStore();
+  const { periodKey, sheetType, brand } = campaignFilters(req, store);
+  if (!periodKey) return res.json({ periodKey: null, rules: keywordRules(), keywords: [], campaigns: [] });
+  const rows = selectCampaignRows(store, { periodKey, sheetType, brand });
+  const verdictOf = (t) => {
+    const v = classifyKeyword(t);
+    return { verdict: v.verdict, decision: v.decision, signal: v.signal, action: v.action };
+  };
+  const keywords = aggregateCampaignTargeting(rows).map((k) => ({ ...k, ...verdictOf(k) }));
+  const campaigns = aggregateCampaigns(rows).map((c) => ({ key: `${c.sheetType}|${c.campaignId}`, ...verdictOf(c) }));
+  res.json({ periodKey, rules: keywordRules(), keywords, campaigns });
 });
 
 // Wipes stored campaign data: one brand across every period (?brand=), or everything.
