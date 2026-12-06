@@ -3915,22 +3915,24 @@ html[data-look="pro"] {
 }
 
 html[data-look="pro"][data-theme="dark"] {
-  --bg: #1a1a19;
-  --surface: #232322;
-  --surface-rgb: 35, 35, 34;
-  --surface-alt: #2c2c2a;
-  --border: rgba(255, 255, 255, 0.11);
-  --text: #ecebe8;
-  --text-muted: #a3a19b;
-  --shadow: rgba(0, 0, 0, 0.4);
+  /* Dec 2026: the dark reference look (near-black page, cards a step lighter, few lit elements).
+     The layout and lighting rules are in the "Pro + Dark" block at the end of this file. */
+  --bg: #080808;
+  --surface: #111113;
+  --surface-rgb: 17, 17, 19;
+  --surface-alt: #1c1c1c;
+  --border: #242426;
+  --text: #fafafa;
+  --text-muted: #9f9fa1;
+  --shadow: rgba(0, 0, 0, 0.6);
 
   --accent: #6aa6f2;
   --accent-rgb: 106, 166, 242;
   --accent-hover: #8dbbf5;
-  --success: #5cc28a;
-  --success-rgb: 92, 194, 138;
-  --danger: #f07171;
-  --danger-rgb: 240, 113, 113;
+  --success: #4ac686;
+  --success-rgb: 74, 198, 134;
+  --danger: #f0645a;
+  --danger-rgb: 240, 100, 90;
 
   --glass-bg: var(--surface);
   --glass-bg-strong: var(--surface);
@@ -3938,10 +3940,36 @@ html[data-look="pro"][data-theme="dark"] {
   --glass-highlight: transparent;
   --glass-shadow: none;
 
-  --sidebar-bg: #202020;
+  --sidebar-bg: var(--surface);
   --sidebar-text: var(--text-muted);
   --sidebar-text-active: var(--text);
   --sidebar-border: var(--border);
+
+  /* Pro + Dark only */
+  --card-top: #141416;      /* cards fade from this at the top into --surface */
+  --rim: #1f1f21;           /* card edge */
+  --rim-lit: #242424;       /* card edge on the top and left, where the light falls */
+  --inner: #1c1c1c;         /* buttons and boxes inside a card */
+  --inner-low: #181818;
+  --lit: #ffffff;           /* the one selected item (nav, month, range) */
+  --on-lit: #0d0d0d;
+  --light-rgb: 255, 255, 255;
+  --bar-fill: #1a1b1d;
+  --bar-rim: #2e2e31;
+  --bar-dash: #b6b6b6;
+  --grid-line: #333336;
+  --sky-top: #a8ddff;       /* the selected Revenue bar */
+  --sky-mid: #7fc7f8;
+  --sky-low: #55aae9;
+  --sky-rim: #93d2fb;
+  --sky-glow-rgb: 120, 195, 255;
+  --crown-top: #eef8ff;     /* the change pill on top of the selected bar */
+  --crown-low: #cfebff;
+  --crown-up: #0f7a3f;      /* green / red that stay readable on the pale pill */
+  --crown-down: #c42b22;
+  --rail-width: 64px;
+  --rail-open-width: 236px;
+  --rail-gap: 12px;
 }
 
 html[data-look="pro"] body {
@@ -5454,3 +5482,969 @@ app-upload-box.upload-box-full { display: block; align-self: stretch; }
   .ub-steps li.ub-now::before { animation: none; }
 }
 @media print { .ub-pop { display: none; } }
+
+/* ==========================================================================================================
+   Pro + Dark (Dec 2026): the dark reference look, only for <html data-look="pro" data-theme="dark">.
+   Pro light, Glass light and Glass dark are untouched. Colours are the tokens at the top of the Pro look block.
+   - Cards: one section per card, a little lighter at the top, edges lit on the top and left.
+   - Light: buttons get a white top-left edge, as if the light comes from there, and a soft glow spreading
+     down from that corner (kept inside each button).
+   - Sidebar: an icon rail that opens over the page as a drawer while the mouse is on it. The collapse button
+     still hides it completely, and then hovering does nothing.
+   - Overview: the Revenue chart (6M / 12M / All, the selected month in sky blue with its change pill) and the
+     month card (brand-overview-page, drawn only in this look).
+   ========================================================================================================== */
+
+html[data-look="pro"][data-theme="dark"] body {
+  background: var(--bg);
+}
+
+/* ---- Cards ---- */
+html[data-look="pro"][data-theme="dark"] .card,
+html[data-look="pro"][data-theme="dark"] .overview-list,
+html[data-look="pro"][data-theme="dark"] .kpi-row .card,
+html[data-look="pro"][data-theme="dark"] .overview-panels .overview-list {
+  background: linear-gradient(180deg, var(--card-top) 0%, var(--surface) 38%);
+  border: 1px solid var(--rim);
+  border-top-color: var(--rim-lit);
+  border-left-color: var(--rim-lit);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(var(--light-rgb), 0.035);
+}
+
+html[data-look="pro"][data-theme="dark"] .overview-card-link:hover,
+html[data-look="pro"][data-theme="dark"] .kpi-row .overview-card-link:hover {
+  border-color: var(--rim-lit);
+  background: linear-gradient(180deg, #19191c 0%, var(--surface) 45%);
+}
+
+/* The top bar sits on the page itself (still opaque, because it stays pinned while the page scrolls) */
+html[data-look="pro"][data-theme="dark"] .topbar {
+  background: var(--bg);
+  border-bottom-color: var(--rim);
+}
+
+/* ---- Light from the top-left: buttons ----
+   ::before = a soft glow from the top-left corner down through the button.
+   ::after  = a 2px edge that follows the rounded shape, whitest at the top-left corner, fading from there. */
+html[data-look="pro"][data-theme="dark"] :is(.secondary-btn, .context-pill, .rev-seg, .rev-mc, .rev-year-btn, .rev-mini-icon) {
+  position: relative;
+  isolation: isolate;
+}
+
+html[data-look="pro"][data-theme="dark"] .sidebar-collapse-toggle {
+  isolation: isolate;
+}
+
+html[data-look="pro"][data-theme="dark"] :is(.secondary-btn, .context-pill, .sidebar-collapse-toggle, .rev-mc, .rev-year-btn, .rev-mini-icon)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(150% 130% at 0% 0%, rgba(var(--light-rgb), 0.12) 0%, rgba(var(--light-rgb), 0.045) 40%, rgba(var(--light-rgb), 0) 75%);
+}
+
+html[data-look="pro"][data-theme="dark"] :is(.secondary-btn, .context-pill, .sidebar-collapse-toggle, .rev-seg, .rev-mc, .rev-year-btn, .rev-mini-icon)::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  padding: 2px;
+  box-sizing: border-box;
+  background: radial-gradient(circle at 16px 0, rgba(var(--light-rgb), 0.85) 0, rgba(var(--light-rgb), 0.45) 10px, rgba(var(--light-rgb), 0.12) 26px, rgba(var(--light-rgb), 0) 48px);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* The selected month (white) and months with no upload stay plain */
+html[data-look="pro"][data-theme="dark"] :is(.rev-mc.sel, .rev-mc.off)::before,
+html[data-look="pro"][data-theme="dark"] :is(.rev-mc.sel, .rev-mc.off)::after {
+  display: none;
+}
+
+/* Present, Create report and the month dropdown are pills here */
+html[data-look="pro"][data-theme="dark"] .overview-context :is(.overview-action, .context-pill) {
+  border-radius: 999px;
+  background-color: #161618;
+  border: 1px solid var(--rim-lit);
+  color: #e9e9e9;
+}
+
+html[data-look="pro"][data-theme="dark"] .overview-context .overview-action {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 16px;
+}
+
+html[data-look="pro"][data-theme="dark"] .overview-context .context-pill {
+  padding: 8px 14px;
+}
+
+html[data-look="pro"][data-theme="dark"] .overview-context .overview-action:hover {
+  background-color: var(--inner);
+  color: var(--lit);
+}
+
+/* ---- Sidebar: icon rail, drawer on hover ---- */
+/* The logout icon only shows in the Pro + Dark rail (see the media block below) */
+.sidebar-logout-icon {
+  display: none;
+}
+
+@media (min-width: 701px) {
+  html[data-look="pro"][data-theme="dark"] .sidebar {
+    top: var(--rail-gap);
+    left: var(--rail-gap);
+    height: calc(100vh - 2 * var(--rail-gap));
+    width: var(--rail-width);
+    border: 1px solid var(--rim);
+    border-top-color: var(--rim-lit);
+    border-left-color: var(--rim-lit);
+    border-radius: 20px;
+    background: linear-gradient(180deg, var(--card-top) 0%, var(--surface) 38%);
+    box-shadow: inset 0 1px 0 rgba(var(--light-rgb), 0.035);
+    transition: width 0.22s ease, box-shadow 0.22s ease, transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
+  }
+
+  /* Open as a drawer over the page (the page does not move) while the mouse is on it, or while using it by keyboard */
+  html[data-look="pro"][data-theme="dark"] .sidebar:not(.collapsed):hover,
+  html[data-look="pro"][data-theme="dark"] .sidebar:not(.collapsed):has(:focus-visible) {
+    width: var(--rail-open-width);
+    box-shadow: 24px 0 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(var(--light-rgb), 0.035);
+  }
+
+  /* Kept open while its brand list is dropped down (browsers without :open simply skip this rule) */
+  html[data-look="pro"][data-theme="dark"] .sidebar:not(.collapsed):has(select:open) {
+    width: var(--rail-open-width);
+  }
+
+  /* Collapsed: gone completely; hovering the edge does nothing */
+  html[data-look="pro"][data-theme="dark"] .sidebar.collapsed {
+    transform: translateX(calc(-100% - 2 * var(--rail-gap)));
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s 0.25s;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-resize-handle {
+    display: none;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .main-content:not(.sidebar-collapsed):not(.presenting) {
+    margin-left: calc(var(--rail-width) + 2 * var(--rail-gap));
+  }
+
+  /* Brand switcher: just the letter while closed */
+  html[data-look="pro"][data-theme="dark"] .sidebar-focus.sidebar-workspace {
+    padding: 14px 10px 10px;
+    border-bottom-color: var(--rim);
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-focus-label {
+    padding-left: 4px;
+    white-space: nowrap;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .brand-switcher {
+    padding: 4px;
+    gap: 10px;
+    border-radius: 12px;
+    border-color: var(--rim-lit);
+    background: var(--inner);
+  }
+
+  html[data-look="pro"][data-theme="dark"] .brand-avatar {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--inner-low);
+    color: var(--text);
+    font-size: 15px;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-nav {
+    padding: 8px 0;
+    scrollbar-width: none;
+    overflow-x: hidden;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-nav a {
+    gap: 14px;
+    height: 42px;
+    box-sizing: border-box;
+    margin: 2px 10px;
+    padding: 0 12px;
+    border-radius: 12px;
+    color: #aeadb0;
+    font-weight: 500;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-nav a:hover {
+    background: var(--inner);
+    color: var(--text);
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-nav a.active {
+    background: var(--lit);
+    color: var(--on-lit);
+    font-weight: 600;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* "Admin": a thin line while closed, its name while open */
+  html[data-look="pro"][data-theme="dark"] .sidebar-section-label {
+    margin: 10px 14px 6px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar:not(:hover):not(:has(:focus-visible)) .sidebar-section-label {
+    height: 1px;
+    font-size: 0;
+    background: var(--rim);
+  }
+
+  /* Labels, the brand list and the brand cross fade in as it opens */
+  html[data-look="pro"][data-theme="dark"] :is(.sidebar-label, .sidebar-focus-label, .brand-switcher .sidebar-focus-select, .brand-wipe-btn, .sidebar-logout-text) {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar:not(.collapsed):is(:hover, :has(:focus-visible), :has(select:open)) :is(.sidebar-label, .sidebar-focus-label, .brand-switcher .sidebar-focus-select, .brand-wipe-btn, .sidebar-logout-text) {
+    opacity: 1;
+  }
+
+  /* Footer: the theme switch and Log out, one under the other */
+  html[data-look="pro"][data-theme="dark"] .sidebar-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 10px 12px;
+    border-top-color: var(--rim);
+  }
+
+  html[data-look="pro"][data-theme="dark"] .theme-switch {
+    margin: 0;
+    width: 44px;
+    height: 34px;
+    grid-template-columns: 1fr;
+    border-color: var(--rim-lit);
+    background: var(--inner);
+    transition: width 0.22s ease, background-color 0.2s ease;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .theme-switch-thumb {
+    display: none;
+  }
+
+  /* Closed: only the moon shows (this block applies only in the dark theme) */
+  html[data-look="pro"][data-theme="dark"] .theme-switch-icon:nth-child(2) {
+    display: none;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar:is(:hover, :has(:focus-visible)) .theme-switch {
+    width: 68px;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar:is(:hover, :has(:focus-visible)) .theme-switch-thumb {
+    display: block;
+    background: var(--lit);
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar:is(:hover, :has(:focus-visible)) .theme-switch-icon:nth-child(2) {
+    display: block;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-logout {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0;
+    height: 42px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #aeadb0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-align: left;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-logout:hover {
+    background: var(--inner);
+    color: var(--text);
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-logout-icon {
+    display: block;
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+  }
+
+  /* The open / collapse button sits on the rail's edge; it hides while the drawer is open */
+  html[data-look="pro"][data-theme="dark"] .sidebar-collapse-toggle {
+    width: 28px;
+    height: 28px;
+    background: var(--inner);
+    border: 1px solid #2a2a2a;
+    color: var(--text-muted);
+    box-shadow: none;
+    transition: left 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar-collapse-toggle:hover {
+    background: #242426;
+    border-color: #2a2a2a;
+    color: var(--lit);
+    transform: translateY(-50%);
+  }
+
+  html[data-look="pro"][data-theme="dark"] .sidebar:not(.collapsed):is(:hover, :has(:focus-visible)) ~ .sidebar-collapse-toggle {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* Advertising: the pinned table cells stop just right of the rail */
+@media (min-width: 1100px) {
+  html[data-look="pro"][data-theme="dark"] app-campaign-page .table-wrap {
+    --ad-pin: calc(var(--rail-width) + 2 * var(--rail-gap));
+  }
+
+  html[data-look="pro"][data-theme="dark"] .main-content.sidebar-collapsed app-campaign-page .table-wrap,
+  html[data-look="pro"][data-theme="dark"] .main-content.presenting app-campaign-page .table-wrap {
+    --ad-pin: 0px;
+  }
+}
+
+/* ---- Overview: Revenue row (chart card + month card), then three cards and three panels ---- */
+html[data-look="pro"][data-theme="dark"] .rev-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 16px;
+  padding: 20px 24px 0;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-row .card {
+  border-radius: 20px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-card {
+  flex: 999 1 640px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 24px 18px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* 6M / 12M / All: the selected one is white; the group is lit from its top-left */
+html[data-look="pro"][data-theme="dark"] .rev-seg {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--rim-lit);
+  border-top-color: #3a3a3e;
+  border-left-color: #323235;
+  background: radial-gradient(120% 170% at 6% -45%, rgba(var(--light-rgb), 0.27) 0%, rgba(var(--light-rgb), 0.095) 30%, rgba(var(--light-rgb), 0.025) 50%, rgba(var(--light-rgb), 0) 64%), #1a1a1c;
+  box-shadow: inset 0 1px 0 rgba(var(--light-rgb), 0.06);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-seg::after {
+  z-index: 0;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-seg-btn {
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-seg-btn:hover {
+  color: var(--text);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-seg-btn.on {
+  background: var(--lit);
+  color: var(--on-lit);
+}
+
+/* Headline: the total of the months on the chart */
+html[data-look="pro"][data-theme="dark"] .rev-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-total-num {
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--lit);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: #232325;
+  color: #c9c9cc;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-badge.rev-up {
+  background: var(--success);
+  color: #04140b;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-badge.rev-down {
+  background: var(--danger);
+  color: #1c0605;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-total-vs {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* Chart: y-axis values with dashed lines, then the bars */
+html[data-look="pro"][data-theme="dark"] .rev-chart {
+  display: flex;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-axis {
+  position: relative;
+  flex: 0 0 44px;
+  height: 250px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-axis span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-plot-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-plot {
+  position: relative;
+  height: 250px;
+  display: flex;
+  align-items: flex-end;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed var(--grid-line);
+  z-index: 0;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-col {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-col:hover {
+  z-index: 3;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-col:focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: 2px;
+  border-radius: 18px;
+}
+
+/* A bar: carbon stripes, a light top dash; fully rounded */
+html[data-look="pro"][data-theme="dark"] .rev-bar {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  box-sizing: border-box;
+  container-type: inline-size;
+  border-radius: 18px;
+  border: 1.5px solid var(--bar-rim);
+  background: repeating-linear-gradient(135deg, rgba(var(--light-rgb), 0.045) 0 2px, transparent 2px 7px), var(--bar-fill);
+  transition: background 0.25s, box-shadow 0.35s;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-dash {
+  position: absolute;
+  top: 8px;
+  left: 26%;
+  right: 26%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bar-dash);
+  transition: opacity 0.18s, transform 0.25s ease;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-col:hover .rev-bar:not(.sel):not(.part) {
+  background: repeating-linear-gradient(135deg, rgba(var(--light-rgb), 0.07) 0 2px, transparent 2px 7px), #222326;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-col:hover .rev-bar:not(.sel) .rev-dash {
+  background: #e4e4e4;
+}
+
+/* The selected month: sky blue, a small glow that stays off the bars beside it */
+html[data-look="pro"][data-theme="dark"] .rev-bar.sel {
+  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 55%, var(--sky-low) 100%);
+  border-color: var(--sky-rim);
+  box-shadow: 0 0 6px rgba(var(--sky-glow-rgb), 0.3), 0 0 12px rgba(var(--sky-glow-rgb), 0.1);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-bar.sel .rev-dash {
+  opacity: 0;
+  transform: scaleX(1.6);
+}
+
+/* Partial month: dashed outline, no fill */
+html[data-look="pro"][data-theme="dark"] .rev-bar.part {
+  background: transparent;
+  border: 1.5px dashed #4a4a4d;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-bar.part .rev-dash {
+  background: #5a5a5d;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-bar.sel.part {
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-low));
+  border: 1.5px dashed var(--sky-top);
+}
+
+/* The change pill: the top dash springs up into a pill a little wider than the bar, edged in the card colour */
+html[data-look="pro"][data-theme="dark"] .rev-crown {
+  position: absolute;
+  z-index: 2;
+  top: -3px;
+  left: -11%;
+  right: -11%;
+  height: 34px;
+  box-sizing: border-box;
+  container-type: inline-size;
+  border-radius: 9999px;
+  border: 2px solid var(--surface);
+  border-bottom-width: 2.5px;
+  background:
+    radial-gradient(circle at 14% 22%, #ffffff 0, rgba(255, 255, 255, 0) 32%),
+    radial-gradient(circle at 86% 22%, #ffffff 0, rgba(255, 255, 255, 0) 32%),
+    linear-gradient(180deg, var(--crown-top) 0%, var(--crown-low) 100%);
+  box-shadow: inset 0 1.5px 2px rgba(255, 255, 255, 0.95);
+  color: var(--on-lit);
+  opacity: 0;
+  transform: translateY(6px) scale(0.7);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-bar.sel .rev-crown {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-bar.short .rev-crown {
+  top: -42px;
+}
+
+/* Arrow, sign and number in one span, centred with padding; a long label shrinks only as much as it needs */
+html[data-look="pro"][data-theme="dark"] .rev-ct {
+  position: absolute;
+  inset: 0;
+  padding: 4px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  white-space: nowrap;
+  font-size: clamp(8px, calc((100cqi - 8px) / var(--rev-em, 4.7)), 12px);
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-ct.rev-up {
+  color: var(--crown-up);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-ct.rev-down {
+  color: var(--crown-down);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-tri {
+  flex-shrink: 0;
+  width: 0;
+  height: 0;
+  border-left: 0.36em solid transparent;
+  border-right: 0.36em solid transparent;
+  border-bottom: 0.64em solid currentColor;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-tri.rev-tri-down {
+  border-bottom: 0;
+  border-top: 0.64em solid currentColor;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-tri.rev-tri-none {
+  display: none;
+}
+
+/* The value at the bottom of the selected bar: no rupee sign, centred with room on both sides */
+html[data-look="pro"][data-theme="dark"] .rev-val {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  text-align: center;
+  font-size: clamp(9px, calc((100cqi - 16px) / 2.8), 13px);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--on-lit);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.3s ease 0.15s, transform 0.3s ease 0.15s;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-bar.sel .rev-val {
+  opacity: 1;
+  transform: none;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-bar.short .rev-val {
+  display: none;
+}
+
+/* Hover card above a bar (not on the selected one, which already shows its numbers) */
+html[data-look="pro"][data-theme="dark"] .rev-tip {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #2a2a2a;
+  background: var(--inner);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-tip b {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-col:is(:hover, :focus-visible) .rev-bar:not(.sel) + .rev-tip {
+  opacity: 1;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-labels {
+  display: flex;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-labels span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Month card: year arrows, Jan to Dec, and the selected month's revenue */
+html[data-look="pro"][data-theme="dark"] .rev-months {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+html[data-look="pro"][data-theme="dark"] :is(.rev-months, .rev-mini)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(120% 95% at 0% 0%, rgba(var(--light-rgb), 0.075) 0%, rgba(var(--light-rgb), 0.025) 40%, rgba(var(--light-rgb), 0) 72%);
+}
+
+html[data-look="pro"][data-theme="dark"] :is(.rev-months, .rev-mini)::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  padding: 2px;
+  box-sizing: border-box;
+  background: radial-gradient(circle at 20px 1px, rgba(var(--light-rgb), 0.9) 0, rgba(var(--light-rgb), 0.45) 22px, rgba(var(--light-rgb), 0.12) 64px, rgba(var(--light-rgb), 0) 130px);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-year h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #f3f3f3;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-year-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--rim-lit);
+  background: #161618;
+  color: #e9e9e9;
+  cursor: pointer;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-year-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-year-btn:hover:not(:disabled) {
+  background: var(--inner);
+  color: var(--lit);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-year-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-grid-months {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc {
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--rim-lit);
+  background: var(--inner);
+  color: #e9e9e9;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc:hover:not(:disabled) {
+  background: #242426;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc.part {
+  border: 1.5px dashed #5a5a5d;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc.sel {
+  background: var(--lit);
+  border-color: var(--lit);
+  color: var(--on-lit);
+  box-shadow: 0 0 22px rgba(var(--light-rgb), 0.18);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc.off {
+  background: repeating-linear-gradient(135deg, #1a1a1c 0 3px, #141416 3px 7px);
+  border-color: var(--rim);
+  color: #5f5f62;
+  cursor: default;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc:focus-visible,
+html[data-look="pro"][data-theme="dark"] .rev-seg-btn:focus-visible,
+html[data-look="pro"][data-theme="dark"] .rev-year-btn:focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: 2px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini {
+  position: relative;
+  isolation: isolate;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--rim-lit);
+  border-top-color: #2a2a2a;
+  background: var(--inner-low);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid #2a2a2a;
+  border-top-color: #333336;
+  background: var(--inner);
+  color: #e9e9e9;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini-value b {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--lit);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The change sits like a power on the number: small coloured text, no pill */
+html[data-look="pro"][data-theme="dark"] .rev-mini-change {
+  margin: -4px 0 0 5px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini-change.rev-up {
+  color: var(--success);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini-change.rev-down {
+  color: var(--danger);
+}
+
+/* The three remaining number cards and three panels under the Revenue row */
+html[data-look="pro"][data-theme="dark"] .kpi-row.kpi-row-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+html[data-look="pro"][data-theme="dark"] .overview-panels.overview-panels-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding-top: 16px;
+}
+
+@media (max-width: 1100px) {
+  html[data-look="pro"][data-theme="dark"] .overview-panels.overview-panels-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  html[data-look="pro"][data-theme="dark"] :is(.kpi-row.kpi-row-3, .overview-panels.overview-panels-3) {
+    grid-template-columns: 1fr;
+  }
+}

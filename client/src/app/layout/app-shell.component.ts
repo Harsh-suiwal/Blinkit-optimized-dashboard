@@ -57,12 +57,12 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
           <span class="theme-switch-thumb"></span>
           <span class="theme-switch-icon">☀️</span><span class="theme-switch-icon">🌙</span>
         </button>
-        <button type="button" class="sidebar-logout" (click)="auth.logout()" title="Log out" aria-label="Log out">Logout</button>
+        <button type="button" class="sidebar-logout" (click)="auth.logout()" title="Log out" aria-label="Log out"><svg class="sidebar-logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 8V6a2 2 0 0 0 -2 -2H5a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M9 12h12l-3 -3"/><path d="M18 15l3 -3"/></svg><span class="sidebar-logout-text">Logout</span></button>
       </div>
       <div class="sidebar-resize-handle" title="Drag to resize" (mousedown)="startResize($event)"></div>
     </nav>
 
-    <button type="button" class="sidebar-collapse-toggle" [class.collapsed]="ui.collapsed()" [style.left.px]="ui.collapsed() ? 0 : ui.sidebarWidth() - 14" [attr.aria-expanded]="!ui.collapsed()" (click)="ui.toggleSidebar()" title="Collapse sidebar (Ctrl+Shift+E)">
+    <button type="button" class="sidebar-collapse-toggle" [class.collapsed]="ui.collapsed()" [style.left.px]="ui.collapsed() ? 0 : (rail() ? 62 : ui.sidebarWidth() - 14)" [attr.aria-expanded]="!ui.collapsed()" (click)="ui.toggleSidebar()" title="Collapse sidebar (Ctrl+Shift+E)">
       <span class="arrow">→</span>
     </button>
     }
@@ -108,6 +108,8 @@ export class AppShellComponent implements OnInit {
   readonly auth = inject(AuthService);
   readonly api = inject(ApiService);
   readonly ui = inject(UiStateService);
+  /** Pro + Dark: the sidebar is a 64px icon rail (12px from the edge) that opens as a drawer on hover. */
+  readonly rail = computed(() => this.ui.look() === 'pro' && this.ui.theme() === 'dark');
   readonly brands = signal<string[]>([]);
   readonly leaderActive = signal(false);
 

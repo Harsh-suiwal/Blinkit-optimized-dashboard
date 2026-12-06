@@ -1,4 +1,5 @@
-﻿import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+﻿import { NgTemplateOutlet } from '@angular/common';
+import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { money, number } from '../core/formatters';
@@ -6,9 +7,34 @@ import { BrandOverview, SalesMonth } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** A card's second line: a change vs last month (up / down) or a plain note. */
 interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
+
+/** Pro + Dark Revenue chart: how many months the bars show. */
+type RevRange = '6M' | '12M' | 'All';
+
+/** A month's change vs the calendar month before it. pct is null when it is not compared, and label says why. */
+interface MonthChange { pct: number | null; label: string; }
+
+/** One bar of the Pro + Dark Revenue chart. */
+interface RevBar {
+  key: string;
+  h: number;            // height in % of the axis top
+  sel: boolean;
+  partial: boolean;
+  short: boolean;       // too short to hold the pill and the value: the pill floats above it
+  label: string;        // "+16.9%", "−3.9%", "Partial", "First month", "Not compared"
+  tone: '' | 'up' | 'down';
+  fit: string;          // the label's width in em, so a long label shrinks just enough to keep its padding
+  val: string;          // "3.29L" (no rupee sign inside the bar)
+  full: string;         // "₹3,29,400"
+  tick: string;         // "Nov", "Jan 26"
+  aria: string;
+  tipMonth: string;
+  tipOrders: string;
+}
 
 /**
  * One brand's dashboard for client meetings: headline numbers, monthly revenue, top cities,
@@ -17,7 +43,7 @@ interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
  */
 @Component({
   selector: 'app-brand-overview-page',
-  imports: [RouterLink],
+  imports: [RouterLink, NgTemplateOutlet],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ brand() || 'Brand overview' }}</h1><span class="muted">{{ brand() ? 'Overview' : 'Choose a brand to begin' }}</span></div></div>
@@ -64,35 +90,105 @@ interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
       <p class="muted overview-loading">Loading {{ brand() }}…</p>
     } @else {
       @if (data(); as d) {
+        @if (revamp()) {
+          <!-- Pro + Dark: the Revenue chart and its month card lead the page; the other cards and panels follow -->
+          <section class="rev-row" aria-label="Revenue">
+            <div class="card rev-card" [class.is-loading]="loading()">
+              <div class="rev-head">
+                <h2 class="rev-title">Revenue</h2>
+                @if (d.months.length) {
+                  <div class="rev-seg" role="group" aria-label="Months shown">
+                    @for (r of revRanges; track r) {
+                      <button type="button" class="rev-seg-btn" [class.on]="revRange() === r" [attr.aria-pressed]="revRange() === r" (click)="revRange.set(r)">{{ r }}</button>
+                    }
+                  </div>
+                }
+              </div>
+              @if (revShown().length) {
+                <div class="rev-total">
+                  <span class="rev-total-num">{{ fullMoney(revTotal().total) }}</span>
+                  @if (revTotal().change !== null) {
+                    <span class="rev-badge" [class.rev-up]="revTotal().change! > 0" [class.rev-down]="revTotal().change! < 0">{{ arrowPct(revTotal().change!) }}</span>
+                  }
+                  <span class="rev-total-vs">{{ revTotal().vsText }}</span>
+                </div>
+                <div class="rev-chart">
+                  <div class="rev-axis" aria-hidden="true">
+                    @for (t of revAxis().ticks; track t.pos) { <span [style.top.%]="t.pos">{{ t.label }}</span> }
+                  </div>
+                  <div class="rev-plot-wrap">
+                    <div class="rev-plot" [style.gap.px]="revGap()">
+                      @for (t of revAxis().ticks; track t.pos) {
+                        @if (t.value > 0) { <span class="rev-grid" aria-hidden="true" [style.top.%]="t.pos"></span> }
+                      }
+                      @for (b of revBars(); track b.key) {
+                        <button type="button" class="rev-col" (click)="pickMonth(b.key)" [attr.aria-label]="b.aria" [attr.aria-pressed]="b.sel">
+                          <span class="rev-bar" [class.sel]="b.sel" [class.part]="b.partial" [class.short]="b.short" [style.height.%]="b.h">
+                            <span class="rev-dash"></span>
+                            <span class="rev-crown"><span class="rev-ct" [class.rev-up]="b.tone === 'up'" [class.rev-down]="b.tone === 'down'" [style.--rev-em]="b.fit"><span class="rev-tri" [class.rev-tri-down]="b.tone === 'down'" [class.rev-tri-none]="!b.tone"></span>{{ b.label }}</span></span>
+                            <span class="rev-val">{{ b.val }}</span>
+                          </span>
+                          <span class="rev-tip" role="tooltip" [style.bottom]="'calc(' + b.h + '% + 12px)'">{{ b.tipMonth }}<br><b>{{ b.full }}</b><br>{{ b.tipOrders }}</span>
+                        </button>
+                      }
+                    </div>
+                    <div class="rev-labels" [style.gap.px]="revGap()" aria-hidden="true">
+                      @for (b of revBars(); track b.key) { <span>{{ b.tick }}</span> }
+                    </div>
+                  </div>
+                </div>
+              } @else {
+                <div class="rev-total"><span class="rev-total-num">{{ d.sales ? fullMoney(d.sales.totalRevenue) : '-' }}</span></div>
+                <p class="muted">Upload one sales report per month on the Monthly Comparison page to see the trend.</p>
+              }
+            </div>
+
+            @if (d.months.length) {
+              <div class="card rev-months" [class.is-loading]="loading()">
+                <div class="rev-year">
+                  <button type="button" class="rev-year-btn" aria-label="Previous year" [disabled]="!canPrevYear()" (click)="stepYear(-1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
+                  <h2>{{ calYear() }}</h2>
+                  <button type="button" class="rev-year-btn" aria-label="Next year" [disabled]="!canNextYear()" (click)="stepYear(1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg></button>
+                </div>
+                <div class="rev-grid-months">
+                  @for (c of calCells(); track c.label) {
+                    <button type="button" class="rev-mc" [class.off]="!c.key" [class.part]="c.partial" [class.sel]="c.sel" [disabled]="!c.key" [attr.aria-pressed]="c.sel" [attr.aria-label]="c.aria" (click)="c.key && pickMonth(c.key)">{{ c.label }}</button>
+                  }
+                </div>
+                @if (revCurrent(); as cur) {
+                  <div class="rev-mini">
+                    <span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5v18.5h18.5" stroke-width="2.4"/><rect x="6.2" y="13" width="3.4" height="6" rx="0.9" fill="currentColor" stroke="none"/><rect x="11.2" y="9" width="3.4" height="10" rx="0.9" fill="currentColor" stroke="none"/><rect x="16.2" y="5" width="3.4" height="14" rx="0.9" fill="currentColor" stroke="none"/></svg></span>
+                    <span class="rev-mini-value">
+                      <b [title]="cur.month.label">{{ fullMoney(cur.month.revenue) }}</b>
+                      <span class="rev-mini-change" [class.rev-up]="cur.change.pct !== null && cur.change.pct > 0" [class.rev-down]="cur.change.pct !== null && cur.change.pct < 0">{{ cur.change.pct === null ? cur.change.label : arrowPct(cur.change.pct) }}</span>
+                    </span>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+
+          <section class="kpi-row kpi-row-3" aria-label="Headline numbers" [class.is-loading]="loading()">
+            <ng-container [ngTemplateOutlet]="unitsCard" [ngTemplateOutletContext]="{ $implicit: d }" />
+            <ng-container [ngTemplateOutlet]="stockCard" [ngTemplateOutletContext]="{ $implicit: d }" />
+            <ng-container [ngTemplateOutlet]="roasCard" [ngTemplateOutletContext]="{ $implicit: d }" />
+          </section>
+
+          <section class="overview-panels overview-panels-3">
+            <ng-container [ngTemplateOutlet]="citiesPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
+            <ng-container [ngTemplateOutlet]="productsPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
+            <ng-container [ngTemplateOutlet]="sellersPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
+          </section>
+        } @else {
         <section class="kpi-row" aria-label="Headline numbers" [class.is-loading]="loading()">
           <a class="card overview-card-link" routerLink="/sales-performance" title="Open sales">
             <div class="card-label">Revenue</div>
             <div class="card-value">{{ d.sales ? money(d.sales.totalRevenue, 0) : '-' }}</div>
             <span class="kpi-note" [class.up]="revenueNote().tone === 'up'" [class.down]="revenueNote().tone === 'down'">{{ revenueNote().text }}</span>
           </a>
-          <a class="card overview-card-link" routerLink="/sales-performance" title="Open sales">
-            <div class="card-label">Units sold</div>
-            <div class="card-value">{{ d.sales ? number(d.sales.totalUnits) : '-' }}</div>
-            <span class="kpi-note" [class.up]="unitsNote().tone === 'up'" [class.down]="unitsNote().tone === 'down'">{{ unitsNote().text }}</span>
-          </a>
-          <a class="card overview-card-link" routerLink="/inventory" title="Open stock">
-            <div class="card-label">Units in stock <span class="stock-tag">Current stock</span></div>
-            <div class="card-value">{{ d.inventory ? number(d.inventory.totalStock) : '-' }}</div>
-            @if (d.inventory; as inv) {
-              <span class="kpi-note" [class.down]="inv.outOfStock > 0" [class.up]="inv.outOfStock === 0">{{ inv.outOfStock > 0 ? number(inv.outOfStock) + ' out of stock' : 'Nothing out of stock' }}</span>
-            } @else {
-              <span class="kpi-note">No stock report yet</span>
-            }
-          </a>
-          <a class="card overview-card-link" routerLink="/campaign-analysis" title="Open advertising">
-            <div class="card-label">Return on ad spend</div>
-            <div class="card-value">{{ d.campaign ? (d.campaign.roas === null ? 'n/a' : d.campaign.roas + 'x') : '-' }}</div>
-            @if (d.campaign; as c) {
-              <span class="kpi-note">{{ money(c.adSpend, 0) }} spent in {{ c.periodLabel }}</span>
-            } @else {
-              <span class="kpi-note">{{ loadedMonth() ? 'No ads data for ' + monthLabel(loadedMonth()) : 'No campaign report yet' }}</span>
-            }
-          </a>
+          <ng-container [ngTemplateOutlet]="unitsCard" [ngTemplateOutletContext]="{ $implicit: d }" />
+          <ng-container [ngTemplateOutlet]="stockCard" [ngTemplateOutletContext]="{ $implicit: d }" />
+          <ng-container [ngTemplateOutlet]="roasCard" [ngTemplateOutletContext]="{ $implicit: d }" />
         </section>
 
         <section class="overview-panels">
@@ -113,58 +209,14 @@ interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
               <p class="muted">Upload one sales report per month on the Monthly Comparison page to see the trend.</p>
             }
           </div>
-          <div class="overview-list" [class.is-loading]="loading()">
-            <div class="panel-head"><h3>Top cities</h3><a class="overview-link" routerLink="/sales-performance">View all</a></div>
-            @if (d.sales; as s) {
-              <ol class="rank-list">
-                @for (c of s.topCities; track c.city) {
-                  <li>
-                    <span class="rank-name">{{ c.city }}</span><span class="rank-value">{{ compactMoney(c.revenue) }}</span>
-                    <span class="rank-bar" aria-hidden="true"><span [style.width.%]="barWidth(c.revenue, s.topCities[0].revenue)"></span></span>
-                  </li>
-                }
-              </ol>
-            } @else {
-              <p class="muted">{{ loadedMonth() ? 'No sales for ' + monthLabel(loadedMonth()) : 'No sales report has been uploaded for ' + d.brand + ' yet.' }}</p>
-            }
-          </div>
+          <ng-container [ngTemplateOutlet]="citiesPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
         </section>
 
         <section class="overview-panels">
-          <div class="overview-list" [class.is-loading]="loading()">
-            <div class="panel-head"><h3>Top products</h3><a class="overview-link" routerLink="/sales-performance">View all</a></div>
-            @if (d.sales; as s) {
-              <ol class="rank-list">
-                @for (p of s.topProducts; track p.productName) {
-                  <li>
-                    <span class="rank-name">{{ p.productName }}</span><span class="rank-value">{{ compactMoney(p.revenue) }}</span>
-                    <span class="rank-bar" aria-hidden="true"><span [style.width.%]="barWidth(p.revenue, s.topProducts[0].revenue)"></span></span>
-                    <span class="rank-share">{{ p.sharePct }}% of revenue, {{ number(p.units) }} units</span>
-                  </li>
-                }
-              </ol>
-            } @else {
-              <p class="muted">{{ loadedMonth() ? 'No sales for ' + monthLabel(loadedMonth()) : 'No sales report has been uploaded for ' + d.brand + ' yet.' }}</p>
-            }
-          </div>
-          <div class="overview-list">
-            <div class="panel-head"><h3>Best sellers in stock <span class="stock-tag">Current stock</span></h3><a class="overview-link" routerLink="/inventory">View all</a></div>
-            @if (d.inventory; as inv) {
-              <ol class="rank-list">
-                @for (p of inv.topSellers; track p.productName) {
-                  <li>
-                    <span class="rank-name">{{ p.productName }}</span><span class="rank-value">{{ number(p.unitsSold30) }} sold</span>
-                    <span class="rank-bar" aria-hidden="true"><span [style.width.%]="barWidth(p.unitsSold30, inv.topSellers[0].unitsSold30)"></span></span>
-                    <span class="rank-share">{{ number(p.stock) }} in stock, sold in the last 30 days</span>
-                  </li>
-                }
-              </ol>
-              <p class="muted">{{ inv.lowStock }} running low{{ inv.date ? ', stock as of ' + dateText(inv.date) : '' }}</p>
-            } @else {
-              <p class="muted">No stock report has been uploaded for {{ d.brand }} yet.</p>
-            }
-          </div>
+          <ng-container [ngTemplateOutlet]="productsPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
+          <ng-container [ngTemplateOutlet]="sellersPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
         </section>
+        }
 
         @if (d.campaign; as c) {
           @if (c.bestCampaign; as best) {
@@ -174,6 +226,91 @@ interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
         <div class="overview-end" aria-hidden="true"></div>
       }
     }
+
+    <!-- Cards and panels shared by both layouts (Pro + Dark, and every other look) -->
+    <ng-template #unitsCard let-d>
+      <a class="card overview-card-link" routerLink="/sales-performance" title="Open sales">
+        <div class="card-label">Units sold</div>
+        <div class="card-value">{{ d.sales ? number(d.sales.totalUnits) : '-' }}</div>
+        <span class="kpi-note" [class.up]="unitsNote().tone === 'up'" [class.down]="unitsNote().tone === 'down'">{{ unitsNote().text }}</span>
+      </a>
+    </ng-template>
+    <ng-template #stockCard let-d>
+      <a class="card overview-card-link" routerLink="/inventory" title="Open stock">
+        <div class="card-label">Units in stock <span class="stock-tag">Current stock</span></div>
+        <div class="card-value">{{ d.inventory ? number(d.inventory.totalStock) : '-' }}</div>
+        @if (d.inventory; as inv) {
+          <span class="kpi-note" [class.down]="inv.outOfStock > 0" [class.up]="inv.outOfStock === 0">{{ inv.outOfStock > 0 ? number(inv.outOfStock) + ' out of stock' : 'Nothing out of stock' }}</span>
+        } @else {
+          <span class="kpi-note">No stock report yet</span>
+        }
+      </a>
+    </ng-template>
+    <ng-template #roasCard let-d>
+      <a class="card overview-card-link" routerLink="/campaign-analysis" title="Open advertising">
+        <div class="card-label">Return on ad spend</div>
+        <div class="card-value">{{ d.campaign ? (d.campaign.roas === null ? 'n/a' : d.campaign.roas + 'x') : '-' }}</div>
+        @if (d.campaign; as c) {
+          <span class="kpi-note">{{ money(c.adSpend, 0) }} spent in {{ c.periodLabel }}</span>
+        } @else {
+          <span class="kpi-note">{{ loadedMonth() ? 'No ads data for ' + monthLabel(loadedMonth()) : 'No campaign report yet' }}</span>
+        }
+      </a>
+    </ng-template>
+    <ng-template #citiesPanel let-d>
+      <div class="overview-list" [class.is-loading]="loading()">
+        <div class="panel-head"><h3>Top cities</h3><a class="overview-link" routerLink="/sales-performance">View all</a></div>
+        @if (d.sales; as s) {
+          <ol class="rank-list">
+            @for (c of s.topCities; track c.city) {
+              <li>
+                <span class="rank-name">{{ c.city }}</span><span class="rank-value">{{ compactMoney(c.revenue) }}</span>
+                <span class="rank-bar" aria-hidden="true"><span [style.width.%]="barWidth(c.revenue, s.topCities[0].revenue)"></span></span>
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="muted">{{ loadedMonth() ? 'No sales for ' + monthLabel(loadedMonth()) : 'No sales report has been uploaded for ' + d.brand + ' yet.' }}</p>
+        }
+      </div>
+    </ng-template>
+    <ng-template #productsPanel let-d>
+      <div class="overview-list" [class.is-loading]="loading()">
+        <div class="panel-head"><h3>Top products</h3><a class="overview-link" routerLink="/sales-performance">View all</a></div>
+        @if (d.sales; as s) {
+          <ol class="rank-list">
+            @for (p of s.topProducts; track p.productName) {
+              <li>
+                <span class="rank-name">{{ p.productName }}</span><span class="rank-value">{{ compactMoney(p.revenue) }}</span>
+                <span class="rank-bar" aria-hidden="true"><span [style.width.%]="barWidth(p.revenue, s.topProducts[0].revenue)"></span></span>
+                <span class="rank-share">{{ p.sharePct }}% of revenue, {{ number(p.units) }} units</span>
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="muted">{{ loadedMonth() ? 'No sales for ' + monthLabel(loadedMonth()) : 'No sales report has been uploaded for ' + d.brand + ' yet.' }}</p>
+        }
+      </div>
+    </ng-template>
+    <ng-template #sellersPanel let-d>
+      <div class="overview-list">
+        <div class="panel-head"><h3>Best sellers in stock <span class="stock-tag">Current stock</span></h3><a class="overview-link" routerLink="/inventory">View all</a></div>
+        @if (d.inventory; as inv) {
+          <ol class="rank-list">
+            @for (p of inv.topSellers; track p.productName) {
+              <li>
+                <span class="rank-name">{{ p.productName }}</span><span class="rank-value">{{ number(p.unitsSold30) }} sold</span>
+                <span class="rank-bar" aria-hidden="true"><span [style.width.%]="barWidth(p.unitsSold30, inv.topSellers[0].unitsSold30)"></span></span>
+                <span class="rank-share">{{ number(p.stock) }} in stock, sold in the last 30 days</span>
+              </li>
+            }
+          </ol>
+          <p class="muted">{{ inv.lowStock }} running low{{ inv.date ? ', stock as of ' + dateText(inv.date) : '' }}</p>
+        } @else {
+          <p class="muted">No stock report has been uploaded for {{ d.brand }} yet.</p>
+        }
+      </div>
+    </ng-template>
   `,
 })
 export class BrandOverviewPageComponent implements OnInit {
@@ -211,11 +348,215 @@ export class BrandOverviewPageComponent implements OnInit {
   readonly number = number;
   private requestId = 0;
 
+  // ---- Pro + Dark Revenue chart and month card (only drawn when revamp() is true) ----
+
+  /** The Pro look in the dark theme gets the new Revenue chart; every other look keeps the cards and "Revenue by month". */
+  readonly revamp = computed(() => this.ui.look() === 'pro' && this.ui.theme() === 'dark');
+  readonly revRanges: RevRange[] = ['6M', '12M', 'All'];
+  readonly revRange = signal<RevRange>('12M');
+  /** The year shown on the month card when the arrows moved it away from the selected month's year (null = follow the selection). */
+  readonly viewYear = signal<number | null>(null);
+
+  /** The highlighted month: the one picked in the dropdown, a bar or the month card, else the newest month on record. */
+  readonly selectedKey = computed(() => {
+    const months = this.data()?.months ?? [];
+    return this.selectedMonth() || months[months.length - 1]?.monthKey || '';
+  });
+
+  /** The months the bars show: the newest 6, 12 or all; when the selected month is older, the window ends at it. */
+  readonly revShown = computed<SalesMonth[]>(() => {
+    const months = this.data()?.months ?? [];
+    const n = this.rangeSize(months.length);
+    const index = months.findIndex((m) => m.monthKey === this.selectedMonth());
+    const end = index >= 0 && index < months.length - n ? index + 1 : months.length;
+    return months.slice(Math.max(0, end - n), end);
+  });
+
+  /** A rounded axis top and 4-6 ticks ("₹4L", "₹3L", ... "0"), top first. */
+  readonly revAxis = computed(() => {
+    const max = Math.max(0, ...this.revShown().map((m) => m.revenue));
+    if (max <= 0) return { top: 0, ticks: [] as { label: string; pos: number; value: number }[] };
+    const rough = (max * 1.08) / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((f) => f * power).find((v) => v >= rough) ?? 10 * power;
+    const count = Math.ceil((max * 1.08) / step);
+    const top = count * step;
+    const ticks = [];
+    for (let i = count; i >= 0; i--) {
+      const value = i * step;
+      ticks.push({ label: value === 0 ? '0' : this.axisMoney(value), pos: Math.round(((top - value) / top) * 10000) / 100, value });
+    }
+    return { top, ticks };
+  });
+
+  readonly revGap = computed(() => {
+    const n = this.revShown().length;
+    return n > 12 ? 6 : n > 6 ? 8 : 16;
+  });
+
+  readonly revBars = computed<RevBar[]>(() => {
+    const shown = this.revShown();
+    const top = this.revAxis().top;
+    const selected = this.selectedKey();
+    return shown.map((m, j) => {
+      const h = top > 0 ? Math.max(3, (m.revenue / top) * 100) : 3;
+      const change = this.monthChange(m);
+      const tone: RevBar['tone'] = change.pct === null || change.pct === 0 ? '' : change.pct > 0 ? 'up' : 'down';
+      const label = change.pct === null ? change.label : `${change.pct > 0 ? '+' : change.pct < 0 ? '−' : ''}${Math.abs(change.pct)}%`;
+      const [year, month] = m.monthKey.split('-').map(Number);
+      const period = m.partial ? this.periodText(m.from, m.to) : '';
+      return {
+        key: m.monthKey,
+        h: Math.round(h * 10) / 10,
+        sel: m.monthKey === selected,
+        partial: m.partial,
+        short: h < 30,
+        label,
+        tone,
+        fit: this.labelEm(label, tone !== ''),
+        val: this.compactMoney(m.revenue).replace('₹', ''),
+        full: this.fullMoney(m.revenue),
+        tick: SHORT_MONTHS[month - 1] + (j === 0 || month === 1 ? ` ${String(year).slice(-2)}` : ''),
+        aria: `${m.label}: ${this.fullMoney(m.revenue)}${m.partial ? ', partial month' : ''}`,
+        tipMonth: m.label + (period ? ` (${period})` : ''),
+        tipOrders: `${number(m.orderCount)} unique orders`,
+      };
+    });
+  });
+
+  /** Headline: the total of the months on the chart; compared with the same number of months just before, when all are on record. */
+  readonly revTotal = computed(() => {
+    const months = this.data()?.months ?? [];
+    const shown = this.revShown();
+    const total = shown.reduce((sum, m) => sum + m.revenue, 0);
+    const n = shown.length;
+    let previous = 0;
+    if (this.revRange() !== 'All' && n === this.rangeSize(months.length)) {
+      const start = months.indexOf(shown[0]);
+      const before = start >= n ? months.slice(start - n, start) : [];
+      if (before.length === n && this.consecutive([...before, ...shown])) previous = before.reduce((sum, m) => sum + m.revenue, 0);
+    }
+    const change = previous > 0 ? Math.round(((total - previous) / previous) * 1000) / 10 : null;
+    const first = shown[0];
+    const last = shown[n - 1];
+    const span = !first ? '' : first === last ? this.shortMonthYear(first.monthKey) : `${this.shortMonthYear(first.monthKey)} to ${this.shortMonthYear(last.monthKey)}`;
+    return { total, change, vsText: previous > 0 ? `vs ${this.fullMoney(previous)} in the ${n} months before` : span };
+  });
+
+  /** The selected month for the month card's number. */
+  readonly revCurrent = computed(() => {
+    const month = this.data()?.months.find((m) => m.monthKey === this.selectedKey());
+    return month ? { month, change: this.monthChange(month) } : null;
+  });
+
+  readonly calYears = computed(() => [...new Set((this.data()?.months ?? []).map((m) => Number(m.monthKey.slice(0, 4))))]);
+  readonly calYear = computed(() => this.viewYear() ?? (Number(this.selectedKey().slice(0, 4)) || new Date().getFullYear()));
+  readonly canPrevYear = computed(() => this.calYears().some((y) => y < this.calYear()));
+  readonly canNextYear = computed(() => this.calYears().some((y) => y > this.calYear()));
+
+  /** Jan to Dec of the shown year; a month with no upload is greyed out and can't be picked. */
+  readonly calCells = computed(() => {
+    const year = this.calYear();
+    const months = this.data()?.months ?? [];
+    const selected = this.selectedKey();
+    return SHORT_MONTHS.map((label, i) => {
+      const key = `${year}-${String(i + 1).padStart(2, '0')}`;
+      const m = months.find((x) => x.monthKey === key);
+      return {
+        label,
+        key: m ? key : '',
+        partial: !!m?.partial,
+        sel: !!m && key === selected,
+        aria: `${LONG_MONTHS[i]} ${year}${!m ? ', no upload' : m.partial ? ', partial month' : ''}`,
+      };
+    });
+  });
+
+  /** A bar or a month on the card: the same as choosing that month in the dropdown, so every card follows it. */
+  pickMonth(monthKey: string) {
+    this.viewYear.set(null);
+    if (!monthKey || monthKey === this.selectedKey()) return;
+    this.selectedMonth.set(monthKey);
+    void this.load(this.brand(), monthKey);
+  }
+
+  stepYear(delta: -1 | 1) {
+    const years = this.calYears();
+    const current = this.calYear();
+    const next = delta < 0 ? [...years].reverse().find((y) => y < current) : years.find((y) => y > current);
+    if (next !== undefined) this.viewYear.set(next);
+  }
+
+  /** "▲ 16.9%" / "▼ 3.9%" / "0%". */
+  arrowPct(pct: number) {
+    return `${pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : ''}${Math.abs(pct)}%`;
+  }
+
+  /** "₹3,29,400": the exact amount with Indian commas. */
+  fullMoney(value: number) {
+    return `₹${Math.round(value).toLocaleString('en-IN')}`;
+  }
+
+  private rangeSize(available: number) {
+    const range = this.revRange();
+    return range === '6M' ? 6 : range === '12M' ? 12 : available;
+  }
+
+  /**
+   * Change vs the calendar month before. Never compares a partial month (either side), and says so instead
+   * of guessing when the month before is not on record.
+   */
+  private monthChange(m: SalesMonth): MonthChange {
+    if (m.partial) return { pct: null, label: 'Partial' };
+    const months = this.data()?.months ?? [];
+    if (months[0]?.monthKey === m.monthKey) return { pct: null, label: 'First month' };
+    const previous = months.find((x) => x.monthKey === this.previousMonthKey(m.monthKey));
+    if (!previous || previous.partial || previous.revenue <= 0) return { pct: null, label: 'Not compared' };
+    return { pct: Math.round(((m.revenue - previous.revenue) / previous.revenue) * 1000) / 10, label: '' };
+  }
+
+  private consecutive(months: SalesMonth[]) {
+    const index = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7));
+    return months.every((m, i) => i === 0 || index(m.monthKey) - index(months[i - 1].monthKey) === 1);
+  }
+
+  /** Axis labels: "₹4L", "₹2.5L", "₹50k", "₹1.2Cr". */
+  private axisMoney(value: number) {
+    const trim = (n: number) => String(Math.round(n * 100) / 100);
+    if (value >= 10000000) return `₹${trim(value / 10000000)}Cr`;
+    if (value >= 100000) return `₹${trim(value / 100000)}L`;
+    if (value >= 1000) return `₹${trim(value / 1000)}k`;
+    return `₹${trim(value)}`;
+  }
+
+  private shortMonthYear(monthKey: string) {
+    const [year, month] = monthKey.split('-').map(Number);
+    return `${SHORT_MONTHS[month - 1]} ${year}`;
+  }
+
+  /** A rough width of the pill's text in em (the triangle included), so CSS can shrink a long label just enough to fit. */
+  private labelEm(text: string, hasTriangle: boolean) {
+    let width = hasTriangle ? 1.02 : 0;
+    for (const ch of text) {
+      if ('0123456789'.includes(ch)) width += 0.6;
+      else if (ch === '%') width += 0.9;
+      else if ('.,'.includes(ch)) width += 0.28;
+      else if ('+-−'.includes(ch)) width += 0.62;
+      else if (ch === ' ') width += 0.27;
+      else if ('iltrfj'.includes(ch)) width += 0.36;
+      else if ('mw'.includes(ch)) width += 0.88;
+      else if (ch >= 'A' && ch <= 'Z') width += 0.68;
+      else width += 0.58;
+    }
+    return width.toFixed(2);
+  }
+
   constructor() {
     effect(() => {
       const brand = this.ui.focusedBrand();
       untracked(() => {
         this.selectedMonth.set(''); // a new brand starts on its latest upload
+        this.viewYear.set(null);
         void this.load(brand, '');
       });
     });
@@ -287,6 +628,7 @@ export class BrandOverviewPageComponent implements OnInit {
 
   selectMonth(event: Event) {
     const month = (event.target as HTMLSelectElement).value;
+    this.viewYear.set(null);
     this.selectedMonth.set(month);
     void this.load(this.brand(), month);
   }
