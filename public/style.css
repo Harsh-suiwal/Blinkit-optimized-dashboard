@@ -6448,3 +6448,146 @@ html[data-look="pro"][data-theme="dark"] .overview-panels.overview-panels-3 {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- Month card: day calendar (a month on the card opens its days) ---- */
+html[data-look="pro"][data-theme="dark"] .rev-day-title {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #f3f3f3;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-day-title:hover {
+  background: var(--inner);
+}
+
+html[data-look="pro"][data-theme="dark"] :is(.rev-day-title, .rev-mc):focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: 2px;
+}
+
+html[data-look="pro"][data-theme="dark"] :is(.rev-week, .rev-grid-days) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-week {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc.rev-day {
+  height: 34px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Days the upload doesn't cover */
+html[data-look="pro"][data-theme="dark"] .rev-mc.rev-day.off {
+  background: var(--inner-low);
+  border: 1.5px dashed #3a3a3d;
+  color: #5f5f62;
+}
+
+/* Empty slots before the 1st and after the last day: striped like the bars */
+html[data-look="pro"][data-theme="dark"] .rev-day-pad {
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--rim);
+  background: repeating-linear-gradient(135deg, #1a1a1c 0 3px, #141416 3px 7px);
+}
+
+/* The selected day: sky blue like the selected bar, with a dot under the number */
+html[data-look="pro"][data-theme="dark"] .rev-mc.rev-day.sel {
+  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 55%, var(--sky-low) 100%);
+  border-color: var(--sky-rim);
+  color: #07233b;
+  font-weight: 600;
+  box-shadow: 0 0 6px rgba(var(--sky-glow-rgb), 0.3), 0 0 12px rgba(var(--sky-glow-rgb), 0.1);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mc.rev-day.sel::after {
+  display: block;
+  content: "";
+  inset: auto;
+  left: 50%;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  padding: 0;
+  border-radius: 50%;
+  background: #07233b;
+  -webkit-mask: none;
+  mask: none;
+  z-index: 1;
+  transform: translateX(-50%);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-day-note {
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Bottom card for a day: number, change and the month's daily line */
+html[data-look="pro"][data-theme="dark"] .rev-mini.rev-mini-day {
+  gap: 12px;
+  padding: 16px 14px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-mini-day .rev-mini-value b {
+  font-size: 26px;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-spark {
+  position: relative;
+  flex: 0 0 72px;
+  height: 32px;
+  color: var(--text-muted);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-spark.rev-up {
+  color: var(--success);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-spark.rev-down {
+  color: var(--danger);
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-spark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-spark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+html[data-look="pro"][data-theme="dark"] .rev-spark i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--lit);
+  box-shadow: 0 0 0 2px var(--inner-low);
+}

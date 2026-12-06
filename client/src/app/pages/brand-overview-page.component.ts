@@ -145,6 +145,39 @@ interface RevBar {
 
             @if (d.months.length) {
               <div class="card rev-months" [class.is-loading]="loading()">
+                @if (dayView()) {
+                <div class="rev-year">
+                  <button type="button" class="rev-year-btn" aria-label="Previous month" [disabled]="!dayNav().prev" (click)="stepDayMonth(dayNav().prev)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
+                  <button type="button" class="rev-day-title" (click)="closeDays()" title="Back to the months">{{ dayTitle() }}</button>
+                  <button type="button" class="rev-year-btn" aria-label="Next month" [disabled]="!dayNav().next" (click)="stepDayMonth(dayNav().next)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg></button>
+                </div>
+                <div class="rev-week" aria-hidden="true">
+                  @for (w of weekDays; track $index) { <span>{{ w }}</span> }
+                </div>
+                <div class="rev-grid-days">
+                  @for (c of dayCells(); track c.key) {
+                    @if (c.n) {
+                      <button type="button" class="rev-mc rev-day" [class.off]="!c.covered" [class.sel]="c.sel" [disabled]="!c.covered" [attr.aria-pressed]="c.sel" [attr.aria-label]="c.tip" [title]="c.tip" (click)="pickedDay.set(c.key)">{{ c.n }}</button>
+                    } @else {
+                      <span class="rev-day-pad" aria-hidden="true"></span>
+                    }
+                  }
+                </div>
+                @if (dayMissing()) { <p class="rev-day-note">Upload this month's sales report again to see each day.</p> }
+                @if (dayCurrent(); as dc) {
+                  <div class="rev-mini rev-mini-day">
+                    <span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5v18.5h18.5" stroke-width="2.4"/><rect x="6.2" y="13" width="3.4" height="6" rx="0.9" fill="currentColor" stroke="none"/><rect x="11.2" y="9" width="3.4" height="10" rx="0.9" fill="currentColor" stroke="none"/><rect x="16.2" y="5" width="3.4" height="14" rx="0.9" fill="currentColor" stroke="none"/></svg></span>
+                    <span class="rev-mini-value">
+                      <b [title]="dc.label">{{ fullMoney(dc.revenue) }}</b>
+                      <span class="rev-mini-change" [class.rev-up]="dc.pct !== null && dc.pct > 0" [class.rev-down]="dc.pct !== null && dc.pct < 0">{{ dc.pct === null ? dc.note : arrowPct(dc.pct) }}</span>
+                    </span>
+                    <span class="rev-spark" [class.rev-up]="dc.pct !== null && dc.pct > 0" [class.rev-down]="dc.pct !== null && dc.pct < 0" aria-hidden="true">
+                      <svg viewBox="0 0 100 32" preserveAspectRatio="none"><path [attr.d]="dc.path"/></svg>
+                      <i [style.left.%]="dc.dotX" [style.top.%]="dc.dotY"></i>
+                    </span>
+                  </div>
+                }
+                } @else {
                 <div class="rev-year">
                   <button type="button" class="rev-year-btn" aria-label="Previous year" [disabled]="!canPrevYear()" (click)="stepYear(-1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
                   <h2>{{ calYear() }}</h2>
@@ -152,7 +185,7 @@ interface RevBar {
                 </div>
                 <div class="rev-grid-months">
                   @for (c of calCells(); track c.label) {
-                    <button type="button" class="rev-mc" [class.off]="!c.key" [class.part]="c.partial" [class.sel]="c.sel" [disabled]="!c.key" [attr.aria-pressed]="c.sel" [attr.aria-label]="c.aria" (click)="c.key && pickMonth(c.key)">{{ c.label }}</button>
+                    <button type="button" class="rev-mc" [class.off]="!c.key" [class.part]="c.partial" [class.sel]="c.sel" [disabled]="!c.key" [attr.aria-pressed]="c.sel" [attr.aria-label]="c.aria" (click)="c.key && openDays(c.key)">{{ c.label }}</button>
                   }
                 </div>
                 @if (revCurrent(); as cur) {
@@ -163,6 +196,7 @@ interface RevBar {
                       <span class="rev-mini-change" [class.rev-up]="cur.change.pct !== null && cur.change.pct > 0" [class.rev-down]="cur.change.pct !== null && cur.change.pct < 0">{{ cur.change.pct === null ? cur.change.label : arrowPct(cur.change.pct) }}</span>
                     </span>
                   </div>
+                }
                 }
               </div>
             }
@@ -472,10 +506,130 @@ export class BrandOverviewPageComponent implements OnInit {
     });
   });
 
+  // ---- Day calendar: a month on the month card opens its days (daily totals come with the month's overview) ----
+
+  readonly weekDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  /** True while the month card shows one month's days instead of the 12 months. */
+  readonly dayView = signal(false);
+  /** The day clicked in the calendar (YYYY-MM-DD); '' = the last day with orders. */
+  readonly pickedDay = signal('');
+
+  /** The loaded month's sales when they belong to the month shown in the calendar. */
+  readonly daySales = computed(() => {
+    const s = this.data()?.sales;
+    return s && s.monthKey && s.monthKey === this.selectedKey() ? s : null;
+  });
+
+  /** The month was uploaded before daily totals were saved. */
+  readonly dayMissing = computed(() => {
+    const s = this.daySales();
+    return !!s && !s.days;
+  });
+
+  readonly dayTitle = computed(() => {
+    const key = this.selectedKey();
+    return key ? `${LONG_MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}` : '';
+  });
+
+  /** The months on record before and after the shown one (the arrows skip months with no upload). */
+  readonly dayNav = computed(() => {
+    const keys = (this.data()?.months ?? []).map((m) => m.monthKey).sort();
+    const i = keys.indexOf(this.selectedKey());
+    return { prev: i > 0 ? keys[i - 1] : '', next: i >= 0 && i < keys.length - 1 ? keys[i + 1] : '' };
+  });
+
+  readonly selectedDay = computed(() => {
+    const s = this.daySales();
+    if (!s?.days || !s.from || !s.to) return '';
+    const picked = this.pickedDay();
+    return picked && picked >= s.from && picked <= s.to ? picked : s.to;
+  });
+
+  /** Monday-first weeks of the shown month; empty slots before the 1st and after the last day are blank (striped). */
+  readonly dayCells = computed(() => {
+    const key = this.selectedKey();
+    if (!key) return [];
+    const y = Number(key.slice(0, 4));
+    const m = Number(key.slice(5, 7));
+    const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const s = this.daySales();
+    const byDay = new Map((s?.days ?? []).map((d) => [d.day, d]));
+    const selected = this.selectedDay();
+    const cells: { key: string; n: number; covered: boolean; sel: boolean; tip: string }[] = [];
+    for (let i = 0; i < lead; i++) cells.push({ key: `pad-a${i}`, n: 0, covered: false, sel: false, tip: '' });
+    for (let n = 1; n <= count; n++) {
+      const date = `${key}-${String(n).padStart(2, '0')}`;
+      const covered = !!s?.days && !!s.from && !!s.to && date >= s.from && date <= s.to;
+      const d = byDay.get(date);
+      const name = `${n} ${SHORT_MONTHS[m - 1]} ${y}`;
+      const tip = covered
+        ? `${name}: ${this.fullMoney(d?.revenue ?? 0)}, ${(d?.orderCount ?? 0).toLocaleString('en-IN')} orders`
+        : `${name}: no data`;
+      cells.push({ key: date, n, covered, sel: covered && date === selected, tip });
+    }
+    while (cells.length % 7) cells.push({ key: `pad-b${cells.length}`, n: 0, covered: false, sel: false, tip: '' });
+    return cells;
+  });
+
+  /** The selected day for the bottom card: its revenue, change vs the day before, and the month's daily line. */
+  readonly dayCurrent = computed(() => {
+    const s = this.daySales();
+    const day = this.selectedDay();
+    if (!s?.days || !s.from || !s.to || !day) return null;
+    const byDay = new Map(s.days.map((d) => [d.day, d.revenue]));
+    const covered: string[] = [];
+    for (let n = Number(s.from.slice(8, 10)); n <= Number(s.to.slice(8, 10)); n++) covered.push(`${s.monthKey}-${String(n).padStart(2, '0')}`);
+    const values = covered.map((k) => byDay.get(k) ?? 0);
+    const index = covered.indexOf(day);
+    const revenue = values[index] ?? 0;
+    const before = index > 0 ? values[index - 1] : null;
+    const pct = before !== null && before > 0 ? Math.round(((revenue - before) / before) * 1000) / 10 : null;
+    const note = index <= 0 ? 'First day' : 'Not compared';
+    const max = Math.max(...values, 1);
+    const x = (i: number) => (values.length > 1 ? (i / (values.length - 1)) * 100 : 50);
+    const yOf = (v: number) => 29 - (v / max) * 26;
+    const path = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(2)} ${yOf(v).toFixed(2)}`).join(' ');
+    const n = Number(day.slice(8, 10));
+    return {
+      revenue,
+      pct,
+      note,
+      label: `${n} ${LONG_MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`,
+      path,
+      dotX: x(Math.max(index, 0)),
+      dotY: (yOf(revenue) / 32) * 100,
+    };
+  });
+
+  /** A month on the card: picks it like the dropdown and shows its days. */
+  openDays(monthKey: string) {
+    this.viewYear.set(null);
+    this.pickedDay.set('');
+    this.dayView.set(true);
+    if (monthKey === this.selectedMonth()) return;
+    this.selectedMonth.set(monthKey); // the days need the month itself, not "Latest upload"
+    void this.load(this.brand(), monthKey);
+  }
+
+  stepDayMonth(monthKey: string) {
+    if (!monthKey) return;
+    this.pickedDay.set('');
+    this.selectedMonth.set(monthKey);
+    void this.load(this.brand(), monthKey);
+  }
+
+  closeDays() {
+    this.dayView.set(false);
+    this.viewYear.set(null);
+  }
+
   /** A bar or a month on the card: the same as choosing that month in the dropdown, so every card follows it. */
   pickMonth(monthKey: string) {
     this.viewYear.set(null);
-    if (!monthKey || monthKey === this.selectedKey()) return;
+    if (!monthKey || monthKey === this.selectedMonth()) return;
+    if (monthKey === this.selectedKey() && !this.dayView()) return;
+    this.pickedDay.set('');
     this.selectedMonth.set(monthKey);
     void this.load(this.brand(), monthKey);
   }
@@ -557,6 +711,8 @@ export class BrandOverviewPageComponent implements OnInit {
       untracked(() => {
         this.selectedMonth.set(''); // a new brand starts on its latest upload
         this.viewYear.set(null);
+        this.dayView.set(false);
+        this.pickedDay.set('');
         void this.load(brand, '');
       });
     });
@@ -629,6 +785,8 @@ export class BrandOverviewPageComponent implements OnInit {
   selectMonth(event: Event) {
     const month = (event.target as HTMLSelectElement).value;
     this.viewYear.set(null);
+    this.pickedDay.set('');
+    if (!month) this.dayView.set(false); // "Latest upload" has no days: back to the 12 months
     this.selectedMonth.set(month);
     void this.load(this.brand(), month);
   }

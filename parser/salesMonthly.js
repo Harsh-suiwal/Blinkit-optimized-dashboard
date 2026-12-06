@@ -71,12 +71,15 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
     const brandName = row.brandName || 'Unknown';
     const key = `${brandKey(brandName)}|${monthKey}`;
     if (!groups.has(key)) {
-      groups.set(key, { brandName, monthKey, from: day, to: day, totals: newTotals(), cities: new Map(), products: new Map(), productCities: new Map() });
+      groups.set(key, { brandName, monthKey, from: day, to: day, totals: newTotals(), days: new Map(), cities: new Map(), products: new Map(), productCities: new Map() });
     }
     const g = groups.get(key);
     if (day < g.from) g.from = day;
     if (day > g.to) g.to = day;
     addTo(g.totals, row);
+    // Each day's own totals (Overview day calendar); orders are the orders placed that day.
+    if (!g.days.has(day)) g.days.set(day, newTotals());
+    addTo(g.days.get(day), row);
     const city = row.customerCity || 'Unknown';
     if (!g.cities.has(city)) g.cities.set(city, newTotals());
     addTo(g.cities.get(city), row);
@@ -113,6 +116,10 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
       fileName: fileName || '',
       uploadedAt: uploadedAt || '',
       totals: { ...finishTotals(g.totals), cityCount: cities.length, productCount: products.length },
+      days: Array.from(g.days, ([date, t]) => {
+        const f = finishTotals(t);
+        return { day: date, revenue: f.revenue, units: f.units, orderCount: f.orderCount };
+      }).sort((a, b) => a.day.localeCompare(b.day)),
       cities,
       products,
     };
@@ -291,6 +298,10 @@ function validSlot(slot) {
       cityCount: num(slot.totals.cityCount),
       productCount: num(slot.totals.productCount),
     },
+    // Months uploaded before daily totals were saved have no days: keep them absent, never invent them.
+    ...(Array.isArray(slot.days)
+      ? { days: slot.days.filter((d) => d && /^\d{4}-\d{2}-\d{2}$/.test(String(d.day))).map((d) => ({ day: String(d.day), ...metrics(d) })) }
+      : {}),
     cities: slot.cities.filter((c) => c && typeof c.city === 'string').map((c) => ({ city: c.city, ...metrics(c) })),
     products: slot.products.filter((p) => p && typeof p.productName === 'string').map((p) => ({
       productName: p.productName,

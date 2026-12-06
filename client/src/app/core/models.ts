@@ -327,6 +327,14 @@ export interface SalesMonthUploadResult {
 }
 
 /** GET /api/brand-overview: a section is null when nothing was uploaded for the brand. */
+/** One day's sales inside a month (Overview day calendar). day = YYYY-MM-DD. */
+export interface SalesDay {
+  day: string;
+  revenue: number;
+  units: number;
+  orderCount: number;
+}
+
 export interface BrandOverview {
   brand: string;
   sales: {
@@ -342,6 +350,7 @@ export interface BrandOverview {
     avgOrderValue: number;
     cityCount: number;
     productCount: number;
+    days?: SalesDay[] | null; // only when a month was requested; null when that month was uploaded before daily totals were saved
     topCities: { city: string; revenue: number; sharePct: number }[];
     topProducts: { productName: string; revenue: number; units: number; sharePct: number }[];
   } | null;

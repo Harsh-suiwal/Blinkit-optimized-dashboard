@@ -77,7 +77,18 @@ function monthSalesSection(slots, monthKey, months) {
   let orders = 0;
   let from = own[0].from;
   let to = own[0].to;
+  // Daily totals: only when every slot of the month was uploaded after they started being saved.
+  const days = own.every((s) => Array.isArray(s.days)) ? new Map() : null;
   for (const s of own) {
+    if (days) {
+      for (const d of s.days) {
+        const t = days.get(d.day) || { day: d.day, revenue: 0, units: 0, orderCount: 0 };
+        t.revenue += d.revenue;
+        t.units += d.units;
+        t.orderCount += d.orderCount;
+        days.set(d.day, t);
+      }
+    }
     revenue += s.totals.revenue;
     units += s.totals.units;
     orders += s.totals.orderCount;
@@ -103,6 +114,7 @@ function monthSalesSection(slots, monthKey, months) {
     totalRevenue: round2(revenue),
     totalUnits: units,
     totalOrders: orders,
+    days: days ? Array.from(days.values()).map((d) => ({ ...d, revenue: round2(d.revenue) })).sort((a, b) => a.day.localeCompare(b.day)) : null,
     avgOrderValue: orders > 0 ? round2(revenue / orders) : 0,
     cityCount: cities.size,
     productCount: products.size,
