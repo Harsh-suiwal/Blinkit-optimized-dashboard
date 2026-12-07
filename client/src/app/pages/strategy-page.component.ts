@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { Router } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
-import { StrategyAction, StrategyInputs, StrategyPill, StrategyQuota, StrategyReportInfo, StrategyScorecard, StrategySource, StrategyStatus } from '../core/models';
+import { StrategyAction, StrategyInputs, StrategyModule, StrategyPill, StrategyPillar, StrategyQuota, StrategyReportInfo, StrategyScorecard, StrategySource, StrategyStatus } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 
 const WORD: Record<StrategyStatus, string> = { g: 'OK', a: 'Watch', r: 'Fix', na: 'No data', n: '' };
@@ -20,178 +20,246 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>Strategy</h1><span class="muted">{{ brand() || 'Select a brand' }}</span></div></div>
+      @if (data(); as d) {
+        <div class="topbar-right sx-top">
+          <label class="sx-pick"><span class="rx-dim">Product</span>
+            <select aria-label="Product" [value]="product()" (change)="product.set($any($event.target).value)">
+              <option value="">All products{{ d.hero ? ' (hero: ' + d.hero + ')' : '' }}</option>
+              @for (p of d.products; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </label>
+          @if (d.missing.length) { <button type="button" class="rx-btn rx-warn-t" (click)="inputsOpen.set(true)"><i class="sx-dot"></i>{{ d.missing.length }} {{ d.missing.length === 1 ? 'input' : 'inputs' }} needed</button> }
+          @else { <button type="button" class="rx-btn" (click)="inputsOpen.set(true)">Your inputs</button> }
+          @if (auth.can('download')) { <button type="button" class="rx-btn" (click)="download()">Export</button> }
+        </div>
+      }
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
 
     @if (!brand()) {
       <section class="overview-empty"><h2>Select a Brand</h2><p class="muted">Strategy is crafted per brand. Please select one from the sidebar.</p></section>
-    } @else if (data(); as d) {
-      <section class="strat-bar">
-        <select class="strat-select" aria-label="Product" [value]="product()" (change)="product.set($any($event.target).value)">
-          <option value="">All Products (Hero)</option>
-          @for (p of d.products; track p) { <option [value]="p">{{ p }}</option> }
-        </select>
-        <span class="muted strat-last">Hero Product: <b>{{ d.hero || '—' }}</b></span>
-        <span class="strat-grow"></span>
-        @if (d.missing.length) { <button type="button" class="strat-chip" (click)="inputsOpen.set(true)">{{ d.missing.length }} {{ d.missing.length === 1 ? 'Input' : 'Inputs' }} Required</button> }
-        @else { <button type="button" class="secondary-btn" (click)="inputsOpen.set(true)">Input Data</button> }
-        @if (auth.can('download')) { <button type="button" class="secondary-btn" (click)="download()">Export Report</button> }
-      </section>
+    } @else {
+    <div class="rx">
+    @if (data(); as d) {
+      <div class="rx-grid">
+        <section class="rx-card rx-s4 rx-rise" aria-label="Brand health">
+          <div class="rx-head"><span class="rx-eyebrow">Brand health</span>
+            @if (scoreDelta(); as dl) { <span class="rx-chip" [class.rx-ok]="dl > 0" [class.rx-bad]="dl < 0">{{ dl > 0 ? '▲ ' + dl : dl < 0 ? '▼ ' + (-dl) : 'No change' }} since last week</span> }
+          </div>
+          <div class="sx-score">
+            <div class="rx-ring sx-gauge" [style.background]="'conic-gradient(' + scoreColor() + ' ' + (score() * 3.6) + 'deg, var(--rx-in2) 0)'">
+              <div><b>{{ score() }}</b><small>of 100 · {{ scoreWord() }}</small></div>
+            </div>
+            <div class="sx-score-tx">
+              <p>{{ scoreLine() }}</p>
+              <div class="rx-eyebrow" style="margin-top: 14px">Weeks on plan</div>
+              <div class="sx-streak" aria-hidden="true">@for (w of streakCells(); track $index) { <i [class.on]="w"></i> }</div>
+              <div class="rx-dim sx-streak-tx">{{ streakText() }}</div>
+            </div>
+          </div>
+        </section>
 
-      <h2 class="strat-h">Current Position</h2>
-      <section class="strat-strip" aria-label="Health strip">
-        @for (p of d.pills; track p.key) {
-          <button type="button" class="strat-pill" [class]="'strat-pill strat-' + p.status" [attr.title]="p.note" (click)="openFor(p.key)">
-            <i aria-hidden="true"></i><b>{{ p.name }}</b><span>{{ pillText(p) }}</span>
-          </button>
-        }
-      </section>
-
-      <h2 class="strat-h">Priority Actions</h2>
-      <section class="strat-actions">
-        @for (a of d.actions; track a.area) {
-          @if (showAction(a)) {
-            <article class="strat-card" [style.cursor]="actionPage(a) ? 'pointer' : null" [attr.role]="actionPage(a) ? 'link' : null" [attr.tabindex]="actionPage(a) ? 0 : null" (click)="goAction(a)" (keydown.enter)="goAction(a)">
-              <h3>{{ a.title }}</h3>
-              <p><b>Reason:</b> {{ a.why }}</p>
-              <p><b>Expected Outcome:</b> {{ a.result }}</p>
-              @if (actionPage(a)) { <span class="muted">View Details →</span> }
-            </article>
-          }
-        } @empty { <article class="strat-card"><h3>No Critical Issues</h3><p>All metrics are currently within acceptable ranges.</p></article> }
-      </section>
-
-      <h2 class="strat-h">Six-Month Roadmap <span class="muted">· {{ planLine() }}</span></h2>
-      <section class="strat-months">
-        @for (m of d.plan.months; track m.id; let i = $index) {
-          <article class="strat-month" [class.current]="i === currentMonth()" [class.done]="ticks()['g.' + m.id]" [class.later]="i > currentMonth()">
-            <h3>{{ m.id }} · {{ m.title }}</h3>
-            <p class="muted">{{ m.focus }}</p>
-            <ul>@for (a of m.actions; track a) { <li>{{ a }}</li> }</ul>
-            <label class="strat-check strat-gate"><input type="checkbox" [checked]="!!ticks()['g.' + m.id]" (change)="toggleTick('g.' + m.id)"><span><b>Milestone:</b> {{ m.gate }}</span></label>
-          </article>
-        }
-      </section>
-      <p class="muted strat-note">Complete the current milestone before proceeding to the next phase.</p>
-
-      <h2 class="strat-h">Foundation Checklist <span class="muted">· {{ doneCount() }} of {{ totalCount() }} completed</span></h2>
-      <section class="strat-acc">
-        @for (p of d.plan.pillars; track p.id) {
-          <div class="strat-row" [id]="'strat-' + p.id">
-            <button type="button" class="strat-row-btn" [attr.aria-expanded]="openId() === p.id" (click)="toggleRow(p.id)">
-              <span class="strat-dot" [class]="'strat-dot strat-' + (p.status || 'n')"></span>
-              <span class="strat-row-title">{{ p.title }}</span>
-              <span class="strat-row-sum">{{ pillarDone(p.id, p.musts.length) }} of {{ p.musts.length }} done · {{ p.why }}</span>
-              <span class="muted">{{ openId() === p.id ? 'Collapse' : 'Expand' }}</span>
-            </button>
-            @if (openId() === p.id) {
-              <div class="strat-row-body">
-                @if (p.facts.length) { <ul class="strat-facts">@for (f of p.facts; track f) { <li>{{ f }}</li> }</ul> }
-                @for (pl of pillsOf(p.id); track pl.key) {
-                  @if (pl.rule) { <p class="muted"><b>Rule:</b> {{ pl.rule }}</p> }
-                  @if (pl.fix && pl.status !== 'g') { <p><b>Fix:</b> {{ pl.fix }}</p> }
-                }
-                @for (m of p.musts; track $index) {
-                  <label class="strat-check"><input type="checkbox" [checked]="!!ticks()[p.id + '.' + ($index + 1)]" (change)="toggleTick(p.id + '.' + ($index + 1))"><span>{{ m }}</span></label>
-                }
-                @if (p.stop) { <p class="strat-stop"><b>Stop:</b> {{ p.stop }}</p> }
+        <section class="rx-card rx-s8 rx-rise" style="animation-delay: .05s" aria-label="Where you stand">
+          <div class="rx-head"><h3>Where you stand</h3><span class="rx-eyebrow">Click a tile for its rule</span></div>
+          <p class="rx-sub">Seven checks worked out from your uploads. Green is fine, amber needs watching, red needs a fix.</p>
+          <div class="sx-tiles">
+            @for (p of d.pills; track p.key) {
+              <button type="button" class="sx-tile" [class]="'sx-tile sx-' + p.status" [class.on]="pill() === p.key" [attr.aria-pressed]="pill() === p.key" (click)="pickPill(p.key)">
+                <span class="sx-tn"><span>{{ p.name }}</span><span class="sx-wd">{{ word(p.status) || '—' }}</span></span>
+                <span class="sx-tv rx-fit">{{ p.value || word(p.status) || 'No data' }}</span>
+                <span class="sx-ts rx-fit">{{ p.note }}</span>
+              </button>
+            }
+            @if (pickedPill(); as sp) {
+              <div class="sx-rule" [class]="'sx-rule sx-' + sp.status">
+                <span class="sx-tn"><span>{{ sp.name }}: the rule</span></span>
+                <p>{{ sp.rule || sp.note }}</p>
+                @if (sp.fix && sp.status !== 'g') { <p><b>Fix:</b> {{ sp.fix }}</p> }
               </div>
             }
           </div>
-        }
-      </section>
+        </section>
 
-      <h2 class="strat-h">Optional Enhancements</h2>
-      <p class="muted strat-note">Enable only after the foundation is complete. Automated checks are provided where possible; the remainder is at your discretion.</p>
-      <section class="strat-mods">
-        @for (m of d.plan.modules; track m.id) {
-          <article class="strat-card">
-            <h3>{{ m.id }} · {{ m.name }} <span class="strat-badge" [class.ok]="m.ready === true" [class.no]="m.ready === false">{{ m.ready === true ? 'Ready' : m.ready === false ? 'Not Ready' : 'Manual Verification Required' }}</span></h3>
-            <p><b>Use when:</b> {{ m.use }}</p>
-            <ul class="strat-needs">@for (n of m.needs; track n.text) { <li>{{ n.ok === true ? '✓' : n.ok === false ? '✗' : '?' }} {{ n.text }}</li> }</ul>
-          </article>
-        }
-      </section>
-
-      <section class="strat-card strat-talk">
-        <div class="strat-talk-head"><h2>Key Talking Points</h2><button type="button" class="secondary-btn" [disabled]="!d.talkingPoints.length" (click)="copyPoints()">Copy to Clipboard</button></div>
-        <p class="muted">{{ d.talkingBuiltin ? 'Generated from your data and the foundational plan.' : 'AI-generated based on your previous report.' }}</p>
-        @if (d.talkingPoints.length) { <ol>@for (t of d.talkingPoints; track $index) { <li>{{ t }}</li> }</ol> }
-      </section>
-
-      <details class="strat-assume strat-ai">
-        <summary>AI Assistant (Optional)</summary>
-        <p class="muted">Enhances content with brand-specific language. The strategy, visual indicators, and figures remain unchanged. Please review AI-generated content before use.</p>
-        <div class="strat-bar">
-          <div class="sheet-tabs" role="tablist" aria-label="Data source">
-            @for (s of sources; track s.id) {
-              <button type="button" role="tab" class="sheet-tab" [class.active]="source() === s.id" [attr.aria-selected]="source() === s.id" (click)="source.set(s.id)">{{ s.label }}</button>
-            }
+        <section class="rx-card rx-s7 rx-rise" style="animation-delay: .1s" aria-label="This week">
+          <div class="rx-head"><h3>This week</h3>
+            <div class="rx-seg" role="group" aria-label="Show">
+              <button type="button" [class.on]="actView() === 'todo'" [attr.aria-pressed]="actView() === 'todo'" (click)="actView.set('todo')">To do · {{ todoActions().length }}</button>
+              <button type="button" [class.on]="actView() === 'done'" [attr.aria-pressed]="actView() === 'done'" (click)="actView.set('done')">Done · {{ doneActions().length }}</button>
+            </div>
           </div>
-          <button type="button" class="upload-btn" [disabled]="generating()" (click)="generate()">{{ generating() ? 'Generating…' : 'Generate Insights' }}</button>
-          @if (generating()) { <button type="button" class="secondary-btn" (click)="cancelGenerate()">Cancel</button> }
-          @if (quota(); as q) { @if (q.available) { <span class="muted strat-last">Daily Requests Remaining: <b>{{ q.remaining }}/{{ q.limit }}</b></span> } }
-        </div>
-        <div class="strat-bar">
-          @for (m of moduleList(); track m.id) {
-            <label class="feeder-option"><input type="checkbox" [checked]="modulesOn().includes(m.id)" (change)="toggleModule(m.id)"><span>{{ m.id }}</span></label>
+          <p class="rx-sub">Most urgent first. Tick one off when it is done. It comes back after a week if the numbers still say so.</p>
+          @for (a of (actView() === 'todo' ? todoActions() : doneActions()); track a.area) {
+            <div class="sx-act" [class.done]="actView() === 'done'">
+              <button type="button" class="rx-tick" [class.on]="actView() === 'done'" [attr.aria-label]="actView() === 'done' ? 'Mark as not done' : 'Mark done'" (click)="toggleDone(a.area)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+              </button>
+              <div class="sx-act-tx">
+                <h4><span class="sx-wd" [class]="'sx-wd sx-' + a.status">{{ a.status === 'r' ? 'Urgent' : a.status === 'a' ? 'Watch' : 'Tip' }}</span>{{ a.title }}</h4>
+                <p>{{ a.why }}</p>
+                <p class="sx-out">Expected: {{ a.result }}</p>
+              </div>
+              @if (actionPage(a)) {
+                <button type="button" class="rx-btn rx-sm rx-go" (click)="goAction(a)">{{ actionLabel(a) }}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+              }
+            </div>
+          } @empty {
+            <div class="rx-empty sx-none">
+              @if (actView() === 'todo') { <h2>Nothing urgent</h2><p class="rx-muted">All checks are within range{{ doneActions().length ? ', and you have ticked off ' + doneActions().length + ' this week' : '' }}. Keep the weekly rhythm going.</p> }
+              @else { <p class="rx-muted">Nothing ticked off yet this week.</p> }
+            </div>
           }
-        </div>
-        @if (d.reports.length || d.hasDraft) {
-          <div class="strat-bar">
-            <select class="strat-select" aria-label="Saved report" [value]="d.selectedId" (change)="pickReport($any($event.target).value)">
-              @if (d.hasDraft) { <option value="draft">Draft (Unsaved)</option> }
-              @for (r of d.reports; track r.id) { <option [value]="r.id">{{ reportLabel(r) }}</option> }
-            </select>
-            @if (!generating() && d.selectedId) {
-              <button type="button" class="secondary-btn" (click)="deleteReport()">{{ d.selectedId === 'draft' ? 'Discard Draft' : 'Delete Report' }}</button>
+        </section>
+
+        <section class="rx-card rx-s5 rx-rise" style="animation-delay: .15s" aria-label="Foundation" id="sx-foundation">
+          <div class="rx-head"><h3>Foundation</h3><span class="rx-chip"><b>{{ doneCount() }}</b> of {{ totalCount() }} done</span></div>
+          <p class="rx-sub">Ten basics every brand needs. Pick one to see its steps.</p>
+          <div class="sx-rings">
+            @for (p of d.plan.pillars; track p.id) {
+              <button type="button" class="sx-rg" [class.on]="openPillar()?.id === p.id" [attr.aria-pressed]="openPillar()?.id === p.id" [title]="p.title" (click)="openId.set(p.id)">
+                <span class="rx-ring sx-ri" [style.background]="'conic-gradient(' + pillarColor(p) + ' ' + (pillarDone(p.id, p.musts.length) / (p.musts.length || 1) * 360) + 'deg, var(--rx-in2) 0)'"><div>{{ pillarDone(p.id, p.musts.length) }}/{{ p.musts.length }}</div></span>
+                <span class="sx-rt">{{ shortTitle(p.title) }}</span>
+              </button>
             }
-            <span class="muted strat-last">{{ d.last ? (d.last.builtin ? 'Draft — not AI-generated' : 'Generated: ' + lastLabel()) : '' }}</span>
           </div>
-        }
-        @for (n of aiNotes(); track n.id) {
-          <h3 class="strat-h">{{ n.title }}</h3>
-          <p class="muted">{{ n.summary }}</p>
-          <ul>@for (pt of n.points; track pt) { <li>{{ pt }}</li> }</ul>
-        }
-        @if (d.assumptions.length) {
-          <h3 class="strat-h">Assumptions ({{ d.assumptions.length }})</h3>
-          <ul>@for (a of d.assumptions; track a) { <li>{{ a }}</li> }</ul>
-        }
-        @if (d.failedCount) {
-          <h3 class="strat-h">Failed Attempts ({{ d.failedCount }})</h3>
-          <ul>@for (f of d.failed; track f.at) { <li>{{ when(f.at) }} · {{ f.model || 'no model' }} · {{ f.reason }}@if (f.sample) { <br><span class="muted">{{ f.sample }}</span> }</li> }</ul>
-        }
-      </details>
+          @if (openPillar(); as p) {
+            <div class="sx-pillar">
+              <div class="sx-ph"><span class="sx-dot2" [class]="'sx-dot2 sx-' + (p.status || 'n')"></span><b>{{ p.title }}</b></div>
+              <p class="rx-sub" style="margin: 4px 0 8px">{{ p.why }}</p>
+              @if (p.facts.length) { <ul class="sx-facts">@for (f of p.facts; track f) { <li>{{ f }}</li> }</ul> }
+              @for (pl of pillsOf(p.id); track pl.key) {
+                @if (pl.fix && pl.status !== 'g') { <p class="sx-fix"><b>Fix:</b> {{ pl.fix }}</p> }
+              }
+              @for (m of p.musts; track $index) {
+                <label class="sx-must" [class.on]="!!ticks()[p.id + '.' + ($index + 1)]">
+                  <input type="checkbox" class="rx-sr" [checked]="!!ticks()[p.id + '.' + ($index + 1)]" (change)="toggleTick(p.id + '.' + ($index + 1))">
+                  <span class="rx-tick" [class.on]="!!ticks()[p.id + '.' + ($index + 1)]" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+                  <span>{{ m }}</span>
+                </label>
+              }
+              @if (p.stop) { <p class="sx-stop"><b>Stop:</b> {{ p.stop }}</p> }
+            </div>
+          }
+        </section>
+
+        <section class="rx-card rx-s12 rx-rise" style="animation-delay: .2s" aria-label="Six-month roadmap">
+          <div class="rx-head"><h3>Six-month roadmap</h3><span class="rx-muted" style="font-size: 12.5px">{{ planLine() }}</span></div>
+          <div class="sx-track">
+            <div class="sx-line"></div>
+            <div class="sx-line sx-linef" [style.width.%]="trackFill()"></div>
+            @for (m of d.plan.months; track m.id; let i = $index) {
+              <button type="button" class="sx-node" [class.done]="!!ticks()['g.' + m.id]" [class.cur]="i === currentMonth()" [class.view]="i === viewMonthIndex()" [attr.aria-pressed]="i === viewMonthIndex()" (click)="viewMonth.set(i)">
+                <span class="sx-nd">@if (ticks()['g.' + m.id]) { <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg> } @else { {{ m.id }} }</span>
+                <b>{{ m.title }}</b><span>{{ m.focus }}</span>
+              </button>
+            }
+          </div>
+          @if (viewedMonth(); as m) {
+            <div class="sx-mdet">
+              <div><span class="rx-eyebrow">{{ m.id }} · {{ m.title }} · to do</span><ul>@for (a of m.actions; track a) { <li>{{ a }}</li> }</ul></div>
+              <div>
+                <span class="rx-eyebrow">Milestone to move on</span>
+                <label class="sx-gate" [class.on]="!!ticks()['g.' + m.id]">
+                  <input type="checkbox" class="rx-sr" [checked]="!!ticks()['g.' + m.id]" (change)="toggleTick('g.' + m.id)">
+                  <span class="rx-tick" [class.on]="!!ticks()['g.' + m.id]" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+                  <span>{{ m.gate }}</span>
+                </label>
+                <p class="rx-foot">Tick the milestone when it is reached. Finish the current month before moving on.</p>
+              </div>
+            </div>
+          }
+        </section>
+
+        <section class="rx-card rx-s7 rx-rise" style="animation-delay: .25s" aria-label="Add-ons">
+          <div class="rx-head"><h3>Add-ons</h3><span class="rx-muted" style="font-size: 12.5px">{{ readyCount() }} of {{ d.plan.modules.length }} ready</span></div>
+          <p class="rx-sub">Extra plays for when the foundation is solid. Each one opens when its checks pass. Hover one to see when to use it.</p>
+          <div class="sx-mods">
+            @for (m of sortedModules(); track m.id) {
+              <div class="sx-mod" [class.lock]="m.ready === false" [title]="'Use when: ' + m.use + '\n' + needsText(m)">
+                <span class="sx-wd" [class]="'sx-wd ' + (m.ready === true ? 'sx-g' : m.ready === false ? 'sx-n' : 'sx-a')">{{ m.ready === true ? 'Ready' : m.ready === false ? 'Locked' : 'Check' }}</span>
+                <span class="rx-fit">{{ m.name }}</span>
+              </div>
+            }
+          </div>
+        </section>
+
+        <section class="rx-card rx-s5 rx-rise" style="animation-delay: .3s" aria-label="Talking points">
+          <div class="rx-head"><h3>For your next client call</h3><button type="button" class="rx-btn rx-sm" [disabled]="!d.talkingPoints.length" (click)="copyPoints()">Copy</button></div>
+          <p class="rx-sub" style="margin-bottom: 0">{{ d.talkingBuiltin ? 'Built from your numbers and the plan.' : 'Written by the AI from your saved report.' }}</p>
+          @if (d.talkingPoints.length) { <ol class="sx-talk">@for (t of d.talkingPoints; track $index) { <li>{{ t }}</li> }</ol> }
+          @else { <p class="rx-muted">Upload sales and ads to get talking points.</p> }
+        </section>
+
+        <details class="rx-card rx-s12 sx-ai">
+          <summary>AI assistant (optional)</summary>
+          <p class="rx-sub">Adds brand-specific wording. The plan, colours and numbers above never change. Please review AI text before you use it.</p>
+          <div class="sx-row">
+            <div class="rx-seg" role="group" aria-label="Data source">
+              @for (s of sources; track s.id) { <button type="button" [class.on]="source() === s.id" [attr.aria-pressed]="source() === s.id" (click)="source.set(s.id)">{{ s.label }}</button> }
+            </div>
+            <button type="button" class="rx-btn rx-pri" [disabled]="generating()" (click)="generate()">{{ generating() ? 'Generating…' : 'Generate insights' }}</button>
+            @if (generating()) { <button type="button" class="rx-btn" (click)="cancelGenerate()">Cancel</button> }
+            @if (quota(); as q) { @if (q.available) { <span class="rx-muted" style="font-size: 12.5px">Requests left today: <b>{{ q.remaining }}/{{ q.limit }}</b></span> } }
+          </div>
+          <div class="sx-row">
+            @for (m of moduleList(); track m.id) {
+              <label class="feeder-option"><input type="checkbox" [checked]="modulesOn().includes(m.id)" (change)="toggleModule(m.id)"><span>{{ m.id }}</span></label>
+            }
+          </div>
+          @if (d.reports.length || d.hasDraft) {
+            <div class="sx-row">
+              <select class="strat-select" aria-label="Saved report" [value]="d.selectedId" (change)="pickReport($any($event.target).value)">
+                @if (d.hasDraft) { <option value="draft">Draft (Unsaved)</option> }
+                @for (r of d.reports; track r.id) { <option [value]="r.id">{{ reportLabel(r) }}</option> }
+              </select>
+              @if (!generating() && d.selectedId) { <button type="button" class="rx-btn rx-sm" (click)="deleteReport()">{{ d.selectedId === 'draft' ? 'Discard draft' : 'Delete report' }}</button> }
+              <span class="rx-muted" style="font-size: 12.5px">{{ d.last ? (d.last.builtin ? 'Draft, not AI-generated' : 'Generated: ' + lastLabel()) : '' }}</span>
+            </div>
+          }
+          @for (n of aiNotes(); track n.id) {
+            <h4 class="sx-aih">{{ n.title }}</h4>
+            <p class="rx-muted">{{ n.summary }}</p>
+            <ul>@for (pt of n.points; track pt) { <li>{{ pt }}</li> }</ul>
+          }
+          @if (d.assumptions.length) { <h4 class="sx-aih">Assumptions ({{ d.assumptions.length }})</h4><ul>@for (a of d.assumptions; track a) { <li>{{ a }}</li> }</ul> }
+          @if (d.failedCount) {
+            <h4 class="sx-aih">Failed attempts ({{ d.failedCount }})</h4>
+            <ul>@for (f of d.failed; track f.at) { <li>{{ when(f.at) }} · {{ f.model || 'no model' }} · {{ f.reason }}@if (f.sample) { <br><span class="rx-muted">{{ f.sample }}</span> }</li> }</ul>
+          }
+        </details>
+      </div>
 
       @if (inputsOpen()) {
-        <aside class="strat-side strat-pop-host" role="dialog" aria-label="Inputs needed">
-          <div class="strat-side-head"><b>Input Data</b><button type="button" class="secondary-btn" aria-label="Close" (click)="inputsOpen.set(false)">×</button></div>
-          <p class="muted">These fields are not included in the uploaded reports.</p>
-          <label class="feeder-option"><input type="checkbox" [checked]="showCompliance()" (change)="showCompliance.set(!showCompliance())"><span>Display Compliance (Optional)</span></label>
+        <div class="rx-drawer-scrim" (click)="inputsOpen.set(false)"></div>
+        <aside class="rx-drawer sx-inputs" role="dialog" aria-modal="true" aria-label="Your inputs">
+          <div class="rx-head"><h2 style="font-size: 17px">Your inputs</h2><button type="button" class="rx-btn rx-sm" aria-label="Close" (click)="inputsOpen.set(false)">Close</button></div>
+          <p class="rx-sub" style="margin: 0">Things the uploaded reports don't include. They sharpen the Listing and Ads checks.</p>
+          @if (d.missing.length) { <div class="sx-row">@for (m of d.missing; track m.key) { <span class="rx-chip rx-warn"><i></i>{{ m.label }}</span> }</div> }
+          <label class="rx-switch-row"><button type="button" role="switch" class="rx-sw" [class.on]="showCompliance()" [attr.aria-checked]="showCompliance()" aria-label="Show compliance" (click)="showCompliance.set(!showCompliance())"></button>Show compliance (optional)</label>
           @if (showCompliance()) {
-            <label>Compliance Status
-              <select [value]="form().compliance || ''" (change)="setField('compliance', $any($event.target).value)">
-                <option value="">Not Verified</option><option value="confirmed">Brand Confirmed</option><option value="doubt">Flagged — Concern or Violation</option>
+            <label class="sx-field">Compliance status
+              <select class="rx-input" [value]="form().compliance || ''" (change)="setField('compliance', $any($event.target).value)">
+                <option value="">Not verified</option><option value="confirmed">Brand confirmed</option><option value="doubt">Flagged: concern or violation</option>
               </select>
             </label>
           }
           @for (f of fields; track f.key) {
-            <label>{{ f.label }}
-              <input [type]="f.type" [value]="form()[f.key] ?? ''" [placeholder]="autoText(f.key) || f.hint" (input)="setField(f.key, $any($event.target).value)">
+            <label class="sx-field">{{ f.label }}
+              <input class="rx-input" [type]="f.type" [value]="form()[f.key] ?? ''" [placeholder]="autoText(f.key) || f.hint" (input)="setField(f.key, $any($event.target).value)">
+              @if (form()[f.key] !== undefined && auto()[f.key] !== undefined) { <button type="button" class="rx-btn rx-sm" (click)="setField(f.key, '')">Use uploaded value</button> }
             </label>
-            @if (form()[f.key] !== undefined && auto()[f.key] !== undefined) { <button type="button" class="secondary-btn" (click)="setField(f.key, '')">Use Uploaded Value</button> }
           }
-          <label>Text on First Image
-            <select [value]="form().firstImageHasText === undefined ? '' : String(form().firstImageHasText)" (change)="setField('firstImageHasText', $any($event.target).value)">
+          <label class="sx-field">Text on first image
+            <select class="rx-input" [value]="form().firstImageHasText === undefined ? '' : String(form().firstImageHasText)" (change)="setField('firstImageHasText', $any($event.target).value)">
               <option value="">Unknown</option><option value="false">No</option><option value="true">Yes</option>
             </select>
           </label>
-          <button type="button" class="upload-btn" (click)="saveInputs()">Save Changes</button>
+          <button type="button" class="rx-btn rx-pri" (click)="saveInputs()">Save inputs</button>
         </aside>
       }
     } @else if (loading()) {
-      <p class="muted">Loading…</p>
+      <div class="rx-loading" aria-label="Loading strategy"><div class="rx-skel rx-s4"></div><div class="rx-skel rx-s8"></div><div class="rx-skel rx-s7"></div><div class="rx-skel rx-s5"></div></div>
+    }
+    </div>
     }
   `,
 })
@@ -265,12 +333,140 @@ export class StrategyPageComponent {
     return cur >= months.length ? 'all 6 gates passed' : 'now in ' + months[cur].id + ' ' + months[cur].title + ', ' + cur + ' of ' + months.length + ' gates passed';
   });
 
+  /** The health tile whose rule is shown. */
+  readonly pill = signal('');
+  readonly actView = signal<'todo' | 'done'>('todo');
+  /** Roadmap month shown below the track; null = the current month. */
+  readonly viewMonth = signal<number | null>(null);
+  /** Actions ticked off on this computer: area -> ISO date. Kept 7 days, then the action can come back. */
+  readonly doneMap = signal<Record<string, string>>({});
+  /** Health score per week (Monday's date) on this computer, for "since last week" and the streak. */
+  readonly history = signal<Record<string, number>>({});
+
+  /** 0-100 from the health tiles: green 100, amber 50, red 0. Tiles without data are left out. */
+  readonly score = computed(() => {
+    const pills = (this.data()?.pills ?? []).filter((p) => p.status === 'g' || p.status === 'a' || p.status === 'r');
+    if (!pills.length) return 0;
+    return Math.round(pills.reduce((n, p) => n + (p.status === 'g' ? 100 : p.status === 'a' ? 50 : 0), 0) / pills.length);
+  });
+  readonly scoreWord = computed(() => { const s = this.score(); return s >= 80 ? 'strong' : s >= 60 ? 'fair' : s >= 40 ? 'needs work' : 'at risk'; });
+  readonly scoreColor = computed(() => { const s = this.score(); return s >= 80 ? 'var(--rx-ok)' : s >= 50 ? 'var(--rx-sky)' : s >= 40 ? 'var(--rx-warn)' : 'var(--rx-bad)'; });
+  readonly scoreLine = computed(() => {
+    const pills = (this.data()?.pills ?? []).filter((p) => p.status === 'g' || p.status === 'a' || p.status === 'r');
+    const red = pills.filter((p) => p.status === 'r');
+    const amber = pills.filter((p) => p.status === 'a');
+    if (!pills.length) return 'Upload sales, stock and ads to get a score.';
+    const fixList = (red.length ? red : amber).map((p) => p.name);
+    if (!fixList.length) return 'Every check is green. Keep the weekly rhythm going.';
+    const target = Math.round(pills.reduce((n, p) => n + (fixList.includes(p.name) || p.status === 'g' ? 100 : p.status === 'a' ? 50 : 0), 0) / pills.length);
+    const names = fixList.length > 1 ? fixList.slice(0, -1).join(', ') + ' and ' + fixList[fixList.length - 1] : fixList[0];
+    return `Fix ${names} to reach ${target}.`;
+  });
+  private weekKey(date = new Date()) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  /** Score change against the latest earlier week on record. */
+  readonly scoreDelta = computed(() => {
+    const h = this.history();
+    const now = this.weekKey();
+    const before = Object.keys(h).filter((k) => k < now).sort().pop();
+    return before === undefined ? null : this.score() - h[before];
+  });
+  /** The last 8 weeks, oldest first: true when the plan was opened that week. */
+  readonly streakCells = computed(() => {
+    const h = this.history();
+    const out: boolean[] = [];
+    for (let i = 7; i >= 0; i--) out.push(h[this.weekKey(new Date(Date.now() - i * 7 * 86400000))] !== undefined);
+    return out;
+  });
+  readonly streakText = computed(() => {
+    const cells = this.streakCells();
+    let n = 0;
+    for (let i = cells.length - 1; i >= 0 && cells[i]; i--) n++;
+    return n <= 1 ? 'Open the plan every week to build a streak.' : `${n}-week streak. Keep it going.`;
+  });
+
+  private isDone(area: string) {
+    const at = this.doneMap()[area];
+    return !!at && Date.now() - new Date(at).getTime() < 7 * 86400000;
+  }
+  readonly todoActions = computed(() => {
+    this.doneMap();
+    const rank = (s: StrategyStatus) => (s === 'r' ? 0 : s === 'a' ? 1 : 2);
+    return (this.data()?.actions ?? []).filter((a) => this.showAction(a) && !this.isDone(a.area)).sort((a, b) => rank(a.status) - rank(b.status));
+  });
+  readonly doneActions = computed(() => { this.doneMap(); return (this.data()?.actions ?? []).filter((a) => this.showAction(a) && this.isDone(a.area)); });
+  toggleDone(area: string) {
+    const next = { ...this.doneMap() };
+    if (this.isDone(area)) delete next[area]; else next[area] = new Date().toISOString();
+    this.doneMap.set(next);
+    this.store('done', next);
+  }
+  actionLabel(a: StrategyAction) { return ({ stock: 'Open Stock', ads: 'Open Advertising', margin: 'Open Profit', listing: 'Add inputs' } as Record<string, string>)[a.area] ?? 'Open'; }
+
+  pickPill(key: string) {
+    this.pill.set(this.pill() === key ? '' : key);
+    const id = PILL_PILLAR[key];
+    if (id) this.openId.set(id);
+  }
+  readonly pickedPill = computed(() => (this.data()?.pills ?? []).find((p) => p.key === this.pill()) ?? null);
+
+  /** The open pillar: the picked one, else the first that is not finished. */
+  readonly openPillar = computed<StrategyPillar | null>(() => {
+    const pillars = this.data()?.plan.pillars ?? [];
+    const id = this.openId();
+    return pillars.find((p) => p.id === id) ?? pillars.find((p) => this.pillarDone(p.id, p.musts.length) < p.musts.length) ?? pillars[0] ?? null;
+  });
+  pillarColor(p: StrategyPillar) { return p.status === 'r' ? 'var(--rx-bad)' : p.status === 'a' ? 'var(--rx-warn)' : this.pillarDone(p.id, p.musts.length) === p.musts.length ? 'var(--rx-ok)' : 'var(--rx-sky)'; }
+  /** "Physical availability (stock where demand is)" -> "Physical availability". */
+  shortTitle(t: string) { return t.replace(/\s*\(.*\)\s*$/, ''); }
+
+  readonly viewMonthIndex = computed(() => {
+    const n = this.data()?.plan.months.length ?? 0;
+    const v = this.viewMonth();
+    return v === null ? Math.min(this.currentMonth(), n - 1) : v;
+  });
+  readonly viewedMonth = computed(() => this.data()?.plan.months[this.viewMonthIndex()] ?? null);
+  /** Filled part of the roadmap line, in % of the track width. */
+  readonly trackFill = computed(() => {
+    const n = this.data()?.plan.months.length ?? 6;
+    const done = Math.min(this.currentMonth(), n - 1);
+    return (done / n) * 100;
+  });
+
+  readonly sortedModules = computed(() => {
+    const rank = (r: boolean | null) => (r === true ? 0 : r === null ? 1 : 2);
+    return [...(this.data()?.plan.modules ?? [])].sort((a, b) => rank(a.ready) - rank(b.ready));
+  });
+  readonly readyCount = computed(() => (this.data()?.plan.modules ?? []).filter((m) => m.ready === true).length);
+  needsText(m: StrategyModule) { return m.needs.map((n) => (n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : '? ') + n.text).join('\n'); }
+
+  private key(kind: string) { return `strategy.${kind}.${this.brand()}`; }
+  private read<T>(kind: string, fallback: T): T {
+    try { const raw = localStorage.getItem(this.key(kind)); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; }
+  }
+  private store(kind: string, value: unknown) { try { localStorage.setItem(this.key(kind), JSON.stringify(value)); } catch { /* private mode: nothing kept */ } }
+  /** After each load: read this brand's ticks-off and history, and save this week's score (whole brand only). */
+  private remember() {
+    this.doneMap.set(this.read<Record<string, string>>('done', {}));
+    const h = this.read<Record<string, number>>('history', {});
+    if (!this.product() && (this.data()?.pills ?? []).some((p) => p.status === 'g' || p.status === 'a' || p.status === 'r')) {
+      h[this.weekKey()] = this.score();
+      const keys = Object.keys(h).sort();
+      while (keys.length > 26) delete h[keys.shift() as string];
+      this.store('history', h);
+    }
+    this.history.set(h);
+  }
+
   constructor() {
     effect(() => {
       const brand = this.brand();
       const product = this.product();
       untracked(() => {
-        if (brand !== this.lastBrand) { this.lastBrand = brand; this.reportId.set(''); }
+        if (brand !== this.lastBrand) { this.lastBrand = brand; this.reportId.set(''); this.pill.set(''); this.viewMonth.set(null); this.openId.set(null); }
         void this.load(brand, product);
         void this.refreshQuota(brand);
       });
@@ -298,6 +494,7 @@ export class StrategyPageComponent {
       this.auto.set(d.auto ?? {});
       this.reportId.set(d.selectedId);
       this.ticks.set({ ...d.ticks });
+      this.remember();
       if (!this.modulesOn().length && d.last?.modules.length) this.modulesOn.set(d.last.modules);
       this.say('');
     } catch (err) {
