@@ -1,10 +1,12 @@
 ﻿import { NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
+import { AuthService } from '../core/auth.service';
 import { money, number } from '../core/formatters';
 import { BrandOverview, SalesMonth } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
+import { IndiaCitiesMapComponent } from '../shared/india-cities-map.component';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -17,6 +19,17 @@ type RevRange = '6M' | '12M' | 'All';
 
 /** A month's change vs the calendar month before it. pct is null when it is not compared, and label says why. */
 interface MonthChange { pct: number | null; label: string; }
+
+/** Half pie colours (Okabe-Ito); three statuses also carry a pattern so they read without colour. */
+const SG_COLOR: Record<string, string> = {
+  healthy: '#009E73', covered: '#56B4E9', nosales: '#0072B2', now: '#F0E442', urgent: '#E69F00', out: '#D55E00',
+};
+const SG_FILL: Record<string, string> = { covered: 'url(#sg-p-covered)', urgent: 'url(#sg-p-urgent)', out: 'url(#sg-p-out)' };
+
+/** Ad spend ring colours (same Okabe-Ito set): out-of-stock products, above 2.7x, below 2.7x. */
+const ADS_COLOR: Record<string, string> = { out: '#D55E00', good: '#009E73', low: '#E69F00' };
+
+interface SgWedge { key: string; label: string; listings: number; units: number; d: string; fill: string; color: string; aria: string; mid: number; }
 
 /** One bar of the Pro + Dark Revenue chart. */
 interface RevBar {
@@ -43,7 +56,7 @@ interface RevBar {
  */
 @Component({
   selector: 'app-brand-overview-page',
-  imports: [RouterLink, NgTemplateOutlet],
+  imports: [RouterLink, NgTemplateOutlet, IndiaCitiesMapComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ brand() || 'Brand overview' }}</h1><span class="muted">{{ brand() ? 'Overview' : 'Choose a brand to begin' }}</span></div></div>
@@ -92,8 +105,8 @@ interface RevBar {
       @if (data(); as d) {
         @if (revamp()) {
           <!-- Pro + Dark: the Revenue chart and its month card lead the page; the other cards and panels follow -->
-          <section class="rev-row" aria-label="Revenue">
-            <div class="card rev-card" [class.is-loading]="loading()">
+          <section class="rev-row" aria-label="Revenue" [class.ov-intro]="intro()">
+            <div class="card rev-card" style="--d: 0" [class.is-loading]="loading()">
               <div class="rev-head">
                 <h2 class="rev-title">Revenue</h2>
                 @if (d.months.length) {
@@ -106,7 +119,7 @@ interface RevBar {
               </div>
               @if (revShown().length) {
                 <div class="rev-total">
-                  <span class="rev-total-num">{{ fullMoney(revTotal().total) }}</span>
+                  <span class="rev-total-num"><ng-container [ngTemplateOutlet]="countUp" [ngTemplateOutletContext]="{ $implicit: fullMoney(revTotal().total) }" /></span>
                   @if (revTotal().change !== null) {
                     <span class="rev-badge" [class.rev-up]="revTotal().change! > 0" [class.rev-down]="revTotal().change! < 0">{{ arrowPct(revTotal().change!) }}</span>
                   }
@@ -121,9 +134,9 @@ interface RevBar {
                       @for (t of revAxis().ticks; track t.pos) {
                         @if (t.value > 0) { <span class="rev-grid" aria-hidden="true" [style.top.%]="t.pos"></span> }
                       }
-                      @for (b of revBars(); track b.key) {
+                      @for (b of revBars(); track b.key; let i = $index) {
                         <button type="button" class="rev-col" (click)="pickMonth(b.key)" [attr.aria-label]="b.aria" [attr.aria-pressed]="b.sel">
-                          <span class="rev-bar" [class.sel]="b.sel" [class.part]="b.partial" [class.short]="b.short" [style.height.%]="b.h">
+                          <span class="rev-bar" [class.sel]="b.sel" [class.part]="b.partial" [class.short]="b.short" [style.height.%]="b.h" [style.--i]="i">
                             <span class="rev-dash"></span>
                             <span class="rev-crown"><span class="rev-ct" [class.rev-up]="b.tone === 'up'" [class.rev-down]="b.tone === 'down'" [style.--rev-em]="b.fit"><span class="rev-tri" [class.rev-tri-down]="b.tone === 'down'" [class.rev-tri-none]="!b.tone"></span>{{ b.label }}</span></span>
                             <span class="rev-val">{{ b.val }}</span>
@@ -144,13 +157,44 @@ interface RevBar {
             </div>
 
             @if (d.months.length) {
-              <div class="card rev-months" [class.is-loading]="loading()">
+              <div class="card rev-months" style="--d: 1" [class.is-loading]="loading()">
+                <!-- the month view always sets the card's height; the day view sits on top of it and fills exactly that height -->
+                <div class="rev-layer" [class.rev-ghost]="dayView()" [attr.aria-hidden]="dayView() ? 'true' : null" [attr.inert]="dayView() ? '' : null">
+                <div class="rev-year">
+                  <button type="button" class="rev-year-btn" aria-label="Previous year" [disabled]="!canPrevYear()" (click)="stepYear(-1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
+                  <h2>{{ calYear() }}</h2>
+                  <button type="button" class="rev-year-btn" aria-label="Next year" [disabled]="!canNextYear()" (click)="stepYear(1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg></button>
+                </div>
+                <div class="rev-grid-months">
+                  @for (c of calCells(); track c.label) {
+                    <button type="button" class="rev-mc" [class.off]="!c.key" [class.part]="c.partial" [class.sel]="c.sel" [disabled]="!c.key" [attr.aria-pressed]="c.sel" [attr.aria-label]="c.aria" (click)="c.key && openDays(c.key)">{{ c.label }}</button>
+                  }
+                </div>
+                @if (revCurrent(); as cur) {
+                  <div class="rev-mini rev-mini-units">
+                    <span class="rev-mini-col"><span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/></svg></span><small>Units sold</small></span>
+                    <span class="rev-mini-value">
+                      <b [title]="cur.month.label"><ng-container [ngTemplateOutlet]="countUp" [ngTemplateOutletContext]="{ $implicit: number(cur.month.units) }" /></b>
+                      <span class="rev-mini-change" [class.rev-up]="cur.units.pct !== null && cur.units.pct > 0" [class.rev-down]="cur.units.pct !== null && cur.units.pct < 0">{{ cur.units.pct === null ? cur.units.label : arrowPct(cur.units.pct) }}</span>
+                    </span>
+                  </div>
+                  <div class="rev-mini">
+                    <span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5v18.5h18.5" stroke-width="2.4"/><rect x="6.2" y="13" width="3.4" height="6" rx="0.9" fill="currentColor" stroke="none"/><rect x="11.2" y="9" width="3.4" height="10" rx="0.9" fill="currentColor" stroke="none"/><rect x="16.2" y="5" width="3.4" height="14" rx="0.9" fill="currentColor" stroke="none"/></svg></span>
+                    <span class="rev-mini-value">
+                      <b [title]="cur.month.label"><ng-container [ngTemplateOutlet]="countUp" [ngTemplateOutletContext]="{ $implicit: fullMoney(cur.month.revenue) }" /></b>
+                      <span class="rev-mini-change" [class.rev-up]="cur.change.pct !== null && cur.change.pct > 0" [class.rev-down]="cur.change.pct !== null && cur.change.pct < 0">{{ cur.change.pct === null ? cur.change.label : arrowPct(cur.change.pct) }}</span>
+                    </span>
+                  </div>
+                }
+                </div>
                 @if (dayView()) {
+                <div class="rev-layer rev-dlayer">
                 <div class="rev-year">
                   <button type="button" class="rev-year-btn" aria-label="Previous month" [disabled]="!dayNav().prev" (click)="stepDayMonth(dayNav().prev)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
                   <button type="button" class="rev-day-title" (click)="closeDays()" title="Back to the months">{{ dayTitle() }}</button>
                   <button type="button" class="rev-year-btn" aria-label="Next month" [disabled]="!dayNav().next" (click)="stepDayMonth(dayNav().next)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg></button>
                 </div>
+                <div class="rev-dwrap">
                 <div class="rev-week" aria-hidden="true">
                   @for (w of weekDays; track $index) { <span>{{ w }}</span> }
                 </div>
@@ -163,55 +207,47 @@ interface RevBar {
                     }
                   }
                 </div>
+                </div>
                 @if (dayMissing()) { <p class="rev-day-note">Upload this month's sales report again to see each day.</p> }
                 @if (dayCurrent(); as dc) {
-                  <div class="rev-mini rev-mini-day">
-                    <span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5v18.5h18.5" stroke-width="2.4"/><rect x="6.2" y="13" width="3.4" height="6" rx="0.9" fill="currentColor" stroke="none"/><rect x="11.2" y="9" width="3.4" height="10" rx="0.9" fill="currentColor" stroke="none"/><rect x="16.2" y="5" width="3.4" height="14" rx="0.9" fill="currentColor" stroke="none"/></svg></span>
-                    <span class="rev-mini-value">
-                      <b [title]="dc.label">{{ fullMoney(dc.revenue) }}</b>
-                      <span class="rev-mini-change" [class.rev-up]="dc.pct !== null && dc.pct > 0" [class.rev-down]="dc.pct !== null && dc.pct < 0">{{ dc.pct === null ? dc.note : arrowPct(dc.pct) }}</span>
-                    </span>
-                    <span class="rev-spark" [class.rev-up]="dc.pct !== null && dc.pct > 0" [class.rev-down]="dc.pct !== null && dc.pct < 0" aria-hidden="true">
-                      <svg viewBox="0 0 100 32" preserveAspectRatio="none"><path [attr.d]="dc.path"/></svg>
-                      <i [style.left.%]="dc.dotX" [style.top.%]="dc.dotY"></i>
-                    </span>
+                  <div class="rev-minis">
+                    <div class="rev-mini rev-mini-slim">
+                      <span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/></svg></span>
+                      <span class="rev-mini-value">
+                        <b [title]="dc.label">{{ number(dc.units) }}</b>
+                        <span class="rev-mini-change" [class.rev-up]="dc.unitsPct !== null && dc.unitsPct > 0" [class.rev-down]="dc.unitsPct !== null && dc.unitsPct < 0">{{ dc.unitsPct === null ? dc.note : arrowPct(dc.unitsPct) }}</span>
+                      </span>
+                      <span class="rev-mini-side">Units sold</span>
+                    </div>
+                    <div class="rev-mini rev-mini-slim">
+                      <span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5v18.5h18.5" stroke-width="2.4"/><rect x="6.2" y="13" width="3.4" height="6" rx="0.9" fill="currentColor" stroke="none"/><rect x="11.2" y="9" width="3.4" height="10" rx="0.9" fill="currentColor" stroke="none"/><rect x="16.2" y="5" width="3.4" height="14" rx="0.9" fill="currentColor" stroke="none"/></svg></span>
+                      <span class="rev-mini-value">
+                        <b [title]="dc.label">{{ fullMoney(dc.revenue) }}</b>
+                        <span class="rev-mini-change" [class.rev-up]="dc.pct !== null && dc.pct > 0" [class.rev-down]="dc.pct !== null && dc.pct < 0">{{ dc.pct === null ? dc.note : arrowPct(dc.pct) }}</span>
+                      </span>
+                      <span class="rev-spark" [class.rev-up]="dc.pct !== null && dc.pct > 0" [class.rev-down]="dc.pct !== null && dc.pct < 0" aria-hidden="true">
+                        <svg viewBox="0 0 100 32" preserveAspectRatio="none"><path [attr.d]="dc.path"/></svg>
+                        <i [style.left.%]="dc.dotX" [style.top.%]="dc.dotY"></i>
+                      </span>
+                    </div>
                   </div>
                 }
-                } @else {
-                <div class="rev-year">
-                  <button type="button" class="rev-year-btn" aria-label="Previous year" [disabled]="!canPrevYear()" (click)="stepYear(-1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
-                  <h2>{{ calYear() }}</h2>
-                  <button type="button" class="rev-year-btn" aria-label="Next year" [disabled]="!canNextYear()" (click)="stepYear(1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg></button>
                 </div>
-                <div class="rev-grid-months">
-                  @for (c of calCells(); track c.label) {
-                    <button type="button" class="rev-mc" [class.off]="!c.key" [class.part]="c.partial" [class.sel]="c.sel" [disabled]="!c.key" [attr.aria-pressed]="c.sel" [attr.aria-label]="c.aria" (click)="c.key && openDays(c.key)">{{ c.label }}</button>
-                  }
-                </div>
-                @if (revCurrent(); as cur) {
-                  <div class="rev-mini">
-                    <span class="rev-mini-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5v18.5h18.5" stroke-width="2.4"/><rect x="6.2" y="13" width="3.4" height="6" rx="0.9" fill="currentColor" stroke="none"/><rect x="11.2" y="9" width="3.4" height="10" rx="0.9" fill="currentColor" stroke="none"/><rect x="16.2" y="5" width="3.4" height="14" rx="0.9" fill="currentColor" stroke="none"/></svg></span>
-                    <span class="rev-mini-value">
-                      <b [title]="cur.month.label">{{ fullMoney(cur.month.revenue) }}</b>
-                      <span class="rev-mini-change" [class.rev-up]="cur.change.pct !== null && cur.change.pct > 0" [class.rev-down]="cur.change.pct !== null && cur.change.pct < 0">{{ cur.change.pct === null ? cur.change.label : arrowPct(cur.change.pct) }}</span>
-                    </span>
-                  </div>
-                }
                 }
               </div>
             }
           </section>
 
-          <section class="kpi-row kpi-row-3" aria-label="Headline numbers" [class.is-loading]="loading()">
-            <ng-container [ngTemplateOutlet]="unitsCard" [ngTemplateOutletContext]="{ $implicit: d }" />
-            <ng-container [ngTemplateOutlet]="stockCard" [ngTemplateOutletContext]="{ $implicit: d }" />
-            <ng-container [ngTemplateOutlet]="roasCard" [ngTemplateOutletContext]="{ $implicit: d }" />
+          <section class="sg-row" aria-label="Stock and advertising" [class.ov-intro]="intro()" [class.sg-wait]="sgPhase() === 'wait'" [class.sg-play]="sgPhase() === 'play'" [class.is-loading]="loading()">
+            <div class="sg-halves">
+              <ng-container [ngTemplateOutlet]="stockGauge" [ngTemplateOutletContext]="{ $implicit: d }" />
+              <ng-container [ngTemplateOutlet]="roasGauge" [ngTemplateOutletContext]="{ $implicit: d }" />
+            </div>
           </section>
 
           <section class="overview-panels overview-panels-3">
             <ng-container [ngTemplateOutlet]="citiesPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
-            <ng-container [ngTemplateOutlet]="productsPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
-            <ng-container [ngTemplateOutlet]="sellersPanel" [ngTemplateOutletContext]="{ $implicit: d }" />
+            <ng-container [ngTemplateOutlet]="productsShelf" [ngTemplateOutletContext]="{ $implicit: d }" />
           </section>
         } @else {
         <section class="kpi-row" aria-label="Headline numbers" [class.is-loading]="loading()">
@@ -252,9 +288,9 @@ interface RevBar {
         </section>
         }
 
-        @if (d.campaign; as c) {
-          @if (c.bestCampaign; as best) {
-            <p class="overview-note-row">Best campaign in {{ c.periodLabel }}: <strong>{{ best.name }}</strong>, returning {{ best.roas }}x its spend.</p>
+        @if (d.campaign && !revamp()) {
+          @if (d.campaign.bestCampaign; as best) {
+            <p class="overview-note-row">Best campaign in {{ d.campaign.periodLabel }}: <strong>{{ best.name }}</strong>, returning {{ best.roas }}x its spend.</p>
           }
         }
         <div class="overview-end" aria-hidden="true"></div>
@@ -262,6 +298,151 @@ interface RevBar {
     }
 
     <!-- Cards and panels shared by both layouts (Pro + Dark, and every other look) -->
+    <!-- Pro + Dark: a number that counts up from 0 while the page opens, then turns back into plain text -->
+    <ng-template #countUp let-t>
+      @if (intro() && hasDigits(t)) {
+        <span class="ov-count" [attr.aria-label]="t">
+          <span aria-hidden="true">
+            @for (p of countParts(t); track $index) {
+              <span>{{ p.sep }}</span>
+              @if (p.v >= 0) {
+                <span class="ov-cg" [class.ov-p2]="p.pad === 2" [class.ov-p3]="p.pad === 3" [style.--ov-v]="p.v"></span>
+              }
+            }
+          </span>
+        </span>
+      } @else {
+        <ng-container>{{ t }}</ng-container>
+      }
+    </ng-template>
+    <!-- the same count-up for the Stock + ad spend row, which plays when that row scrolls into view -->
+    <ng-template #countUpSg let-t>
+      @if (sgPhase() !== 'done' && hasDigits(t)) {
+        <span class="ov-count" [attr.aria-label]="t">
+          <span aria-hidden="true">
+            @for (p of countParts(t); track $index) {
+              <span>{{ p.sep }}</span>
+              @if (p.v >= 0) {
+                <span class="ov-cg" [class.ov-p2]="p.pad === 2" [class.ov-p3]="p.pad === 3" [style.--ov-v]="p.v"></span>
+              }
+            }
+          </span>
+        </span>
+      } @else {
+        <ng-container>{{ t }}</ng-container>
+      }
+    </ng-template>
+
+    <!-- Pro + Dark: Stock as a half pie (listings per status, units on hover) with the total in a glass half circle -->
+    <ng-template #stockGauge let-d>
+      <section class="card sg-card" style="--d: 2" aria-label="Stock">
+        <h2 class="sg-title"><a routerLink="/inventory" title="Open stock">Stock</a></h2>
+        @if (sg(); as g) {
+          <div class="sg-body">
+            <div class="sg-legend" role="list" aria-label="Listings by stock status">
+              @for (s of g.wedges; track s.key) {
+                <div role="listitem">
+                  <button type="button" class="sg-leg" [class.dim]="g.hover && g.hover !== s.key" [attr.aria-label]="s.aria"
+                    (mouseenter)="sgHover.set(s.key)" (mouseleave)="sgHover.set('')" (focus)="sgHover.set(s.key)" (blur)="sgHover.set('')"><i [class]="'sg-dot sg-' + s.key"></i>{{ s.label }}</button>
+                </div>
+              }
+            </div>
+            <div class="sg-chart">
+              <div class="sg-wrap">
+                <div class="sg-fade">
+                  <svg class="sg-svg" viewBox="0 0 400 202" role="img" [attr.aria-label]="g.aria">
+                    <defs>
+                      <pattern id="sg-p-covered" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#56B4E9"/><path d="M0 6L6 0M-1 1L1 -1M5 7L7 5M0 0L6 6M-1 5L1 7M5 -1L7 1" stroke="#3A88BD" stroke-width="1"/></pattern>
+                      <pattern id="sg-p-urgent" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#E69F00"/><rect width="3" height="8" fill="#B07800"/></pattern>
+                      <pattern id="sg-p-out" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#D55E00"/><circle cx="3" cy="3" r="1.1" fill="#F5B88E"/></pattern>
+                      <mask id="sg-fill" maskUnits="userSpaceOnUse" x="-10" y="-10" width="420" height="222"><circle class="sg-sweep" cx="200" cy="200" r="98" fill="none" stroke="#fff" stroke-width="196" pathLength="100" stroke-dasharray="50 100" transform="rotate(180 200 200)"/></mask>
+                      <radialGradient id="sg-cfade" cx="200" cy="200" r="140" gradientUnits="userSpaceOnUse">
+                        @for (st of sgFadeStops; track st.o) { <stop [attr.offset]="st.o" stop-color="#111113" [attr.stop-opacity]="st.a"/> }
+                      </radialGradient>
+                    </defs>
+                    <g mask="url(#sg-fill)">
+                      @for (w of g.wedges; track w.key) {
+                        <path class="sg-seg" [class.dim]="g.hover && g.hover !== w.key" [attr.d]="w.d" [attr.fill]="w.fill" (mouseenter)="sgHover.set(w.key)" (mouseleave)="sgHover.set('')"/>
+                      }
+                    </g>
+                    <path d="M60 200 A140 140 0 0 1 340 200 Z" fill="url(#sg-cfade)" pointer-events="none"/>
+                  </svg>
+                </div>
+                @if (g.lead; as l) {
+                  <svg class="sg-lead" viewBox="0 0 400 202" aria-hidden="true"><path [attr.d]="l.d"/><circle [attr.cx]="l.x" [attr.cy]="l.y" r="2.6"/></svg>
+                }
+                @for (t of g.tags; track t.key) {
+                  <div class="sg-tag" [class.sg-tag-out]="t.outside" [style.left.%]="t.x" [style.top.%]="t.y" aria-hidden="true"><i [style.background]="t.color"></i>{{ t.text }}</div>
+                }
+                <div class="sg-total" [style.--sg-ring]="g.ring" [attr.title]="g.totalText + ' units in stock'"><b><ng-container [ngTemplateOutlet]="countUpSg" [ngTemplateOutletContext]="{ $implicit: g.totalText }" /></b></div>
+              </div>
+            </div>
+          </div>
+        } @else {
+          <p class="muted sg-empty">No stock report has been uploaded for {{ d.brand }} yet.</p>
+        }
+      </section>
+    </ng-template>
+    <!-- Pro + Dark: ad spend, split three ways in a Chrome-style ring (out-of-stock products / above 2.7x / below 2.7x).
+         Hovering a section (or its legend row) shows its figures in the blue centre. -->
+    <ng-template #roasGauge let-d>
+      <section class="card ads-card" style="--d: 3" aria-label="Ad spend">
+        <h2 class="sg-title"><a routerLink="/campaign-analysis" title="Open advertising">Ad spend</a></h2>
+        @if (d.campaign; as c) {
+          <div class="ads-body">
+            <div class="ads-text">
+              <div class="ads-head">
+                <small>Spent in {{ c.periodLabel }}</small>
+                <b>{{ fullMoney(c.adSpend) }}</b>
+                <span>{{ fullMoney(c.sales) }} sales from ads</span>
+              </div>
+              @if (ads(); as a) {
+                <div class="ads-legend" role="list" aria-label="Where the spend went">
+                  @for (p of a.parts; track p.key) {
+                    <div role="listitem">
+                      <button type="button" class="ads-leg" [class.dim]="a.hover && a.hover !== p.key" [attr.aria-label]="p.aria"
+                        (mouseenter)="adsEnter(p.key)" (mouseleave)="adsLeave()" (focus)="adsEnter(p.key)" (blur)="adsLeave()"><i [style.background]="p.color"></i>{{ p.label }}</button>
+                    </div>
+                  }
+                </div>
+              }
+              @if (c.bestCampaign; as best) {
+                <p class="ads-best">Best campaign: <strong>{{ best.name }}</strong>, returning {{ best.roas }}x its spend</p>
+              }
+              <a class="ads-link" routerLink="/campaign-analysis">See wasted ad spend<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6l-6 6"/></svg></a>
+            </div>
+            @if (ads(); as a) {
+              <div class="ads-chart">
+                <svg viewBox="-150 -150 300 300" role="img" [attr.aria-label]="a.aria">
+                  <g class="ads-spin">
+                    <circle cx="0" cy="0" r="68" fill="#ffffff"/>
+                    @for (s of a.secs; track s.key; let i = $index) {
+                      <path class="ads-sec" [class.dim]="a.hover && a.hover !== s.key" [style.--i]="i" [attr.d]="s.d" [style.d]="s.css" [attr.fill]="s.color"
+                        (mouseenter)="adsEnter(s.key)" (mouseleave)="adsLeave()"/>
+                    }
+                    @if (a.top; as t) {
+                      <path class="ads-sec ads-top" [class.snap]="adsSnap()" [attr.d]="t.d" [style.d]="t.css" [attr.fill]="t.color" pointer-events="none" aria-hidden="true"/>
+                    }
+                  </g>
+                </svg>
+                <div class="ads-core" aria-live="polite">
+                  @for (v of a.pane; track v.key) {
+                    @if (v.key === '') {
+                      <span class="ads-cv"><b><ng-container [ngTemplateOutlet]="countUpSg" [ngTemplateOutletContext]="{ $implicit: v.big }" /></b><small>ROAS</small></span>
+                    } @else {
+                      <span class="ads-cv"><b class="ads-sm">{{ v.big }}</b><span>{{ v.share }} of spend</span><span [class.ads-good]="v.good" [class.ads-bad]="!v.good">ROAS {{ v.roas }}</span></span>
+                    }
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="muted sg-empty">{{ loadedMonth() ? 'No ads data for ' + monthLabel(loadedMonth()) : 'No campaign report yet' }}</p>
+        }
+      </section>
+    </ng-template>
+
     <ng-template #unitsCard let-d>
       <a class="card overview-card-link" routerLink="/sales-performance" title="Open sales">
         <div class="card-label">Units sold</div>
@@ -292,6 +473,15 @@ interface RevBar {
       </a>
     </ng-template>
     <ng-template #citiesPanel let-d>
+      @if (revamp() && d.sales; as s) {
+        <!-- Pro + Dark: Top cities as an India state map (states shaded by sales, feeders, capitals) -->
+        <!-- deferred: the map outlines load as their own chunk, keeping the first download under the size budget -->
+        @defer (on idle) {
+          <app-india-cities-map [class.is-loading]="loading()" [cities]="s.cities ?? s.topCities" />
+        } @placeholder {
+          <div class="overview-list is-loading" aria-label="Top cities"></div>
+        }
+      } @else {
       <div class="overview-list" [class.is-loading]="loading()">
         <div class="panel-head"><h3>Top cities</h3><a class="overview-link" routerLink="/sales-performance">View all</a></div>
         @if (d.sales; as s) {
@@ -307,6 +497,7 @@ interface RevBar {
           <p class="muted">{{ loadedMonth() ? 'No sales for ' + monthLabel(loadedMonth()) : 'No sales report has been uploaded for ' + d.brand + ' yet.' }}</p>
         }
       </div>
+      }
     </ng-template>
     <ng-template #productsPanel let-d>
       <div class="overview-list" [class.is-loading]="loading()">
@@ -345,6 +536,150 @@ interface RevBar {
         }
       </div>
     </ng-template>
+    <ng-template #productsShelf let-d>
+      <!-- Pro + Dark: Top products and Best sellers in stock as one glass tab shelf; a tab opens the product PDA -->
+      <section class="ps-card" aria-label="Products" [class.is-loading]="loading()">
+        <h2 class="ps-title">Products</h2>
+
+        <div class="ps-bay">
+          <div class="ps-head"><span><b>Top products</b> // {{ shelfPeriod() }}</span><span class="ps-ln"></span><a routerLink="/sales-performance">View all</a></div>
+          @if (topTabs().length) {
+            <div class="ps-row">
+              @for (t of topTabs(); track t.full; let i = $index) {
+                <button type="button" class="ps-tab" [class.ps-taken]="pdaKey() === 't' + i" [style.--fill]="t.fill + '%'"
+                  [attr.title]="t.full" [attr.aria-label]="t.aria"
+                  (click)="openPda('t', i, $event)" (mouseenter)="holdTab('t', i, $event)" (mouseleave)="letGoTab()">
+                  <span class="ps-slot" aria-hidden="true"></span>
+                  <span class="ps-slab"><span class="ps-tp" aria-hidden="true"></span>
+                    <span class="ps-face">
+                      <span class="ps-lq" aria-hidden="true"></span>
+                      <span class="ps-rank">#{{ i + 1 }}</span>
+                      <span class="ps-name" [style.font-size.px]="t.fs">{{ t.short }}</span>
+                      <span class="ps-val">{{ t.val }}</span>
+                    </span>
+                  </span>
+                </button>
+              }
+            </div>
+          } @else {
+            <p class="muted ps-empty">{{ loadedMonth() ? 'No sales for ' + monthLabel(loadedMonth()) : 'No sales report has been uploaded for ' + d.brand + ' yet.' }}</p>
+          }
+          <div class="ps-rail" aria-hidden="true"></div>
+        </div>
+
+        <div class="ps-bay">
+          <div class="ps-head"><span><b>Best sellers in stock</b> // last 30 days</span><span class="ps-ln"></span><a routerLink="/inventory">View all</a></div>
+          @if (lowTabs().length) {
+            <div class="ps-row">
+              @for (t of lowTabs(); track t.full; let i = $index) {
+                <button type="button" class="ps-tab" [class.ps-taken]="pdaKey() === 'l' + i" [style.--fill]="t.fill + '%'"
+                  [attr.title]="t.full" [attr.aria-label]="t.aria"
+                  (click)="openPda('l', i, $event)" (mouseenter)="holdTab('l', i, $event)" (mouseleave)="letGoTab()">
+                  <span class="ps-slot" aria-hidden="true"></span>
+                  <span class="ps-slab"><span class="ps-tp" aria-hidden="true"></span>
+                    <span class="ps-face">
+                      <span class="ps-lq" aria-hidden="true"></span>
+                      <span class="ps-rank">#{{ i + 1 }}</span>
+                      <i class="ps-dot" [style.background]="t.color" [style.color]="t.color" aria-hidden="true"></i>
+                      <span class="ps-name" [style.font-size.px]="t.fs">{{ t.short }}</span>
+                      <span class="ps-val">{{ t.val }}</span>
+                    </span>
+                  </span>
+                </button>
+              }
+            </div>
+          } @else {
+            <p class="muted ps-empty">No stock report has been uploaded for {{ d.brand }} yet.</p>
+          }
+          <div class="ps-rail" aria-hidden="true"></div>
+        </div>
+
+        @if (d.inventory; as inv) {
+          <div class="ps-foot"><span><b>{{ inv.lowStock }}</b> running low</span>@if (inv.date) {<span>·</span><span>stock as of {{ dateText(inv.date) }}</span>}</div>
+        }
+
+        @if (pda(); as o) {
+          <div class="ps-veil" [class.ps-out]="pdaPhase() === 'off'" (click)="closePda()" aria-hidden="true"></div>
+          <div class="ps-pda" [class.ps-out]="pdaPhase() === 'off'" role="dialog" aria-modal="true" [attr.aria-label]="o.full"
+            [style.transform-origin]="pdaOrigin()" (keydown.escape)="closePda()">
+            <div class="ps-shell" aria-hidden="true"></div>
+            <div class="ps-body">
+              <span class="ps-led" aria-hidden="true"></span>
+              <div class="ps-scr">
+                <i class="ps-cam" [class.ps-cam-lit]="!!o.statusColor" [style.--cam]="o.statusColor" aria-hidden="true"></i>
+                @if (pdaPhase() === 'boot') {
+                  <div class="ps-boot" aria-live="polite">
+                    <div class="ps-logo">Field PDA</div>
+                    <p class="ps-l1">Linking {{ o.feed }} feed … <b>OK</b></p>
+                    <p class="ps-l2">Decrypting item {{ o.rank2 }} … <b>OK</b></p>
+                    <p class="ps-l3">Rendering scan …</p>
+                    <div class="ps-pb"><i></i></div>
+                  </div>
+                } @else {
+                  <div class="ps-live">
+                    <div class="ps-hdr ps-rv"><span><b>Item {{ o.rank2 }}</b> // {{ o.shelf }}</span><span class="ps-sp"></span>
+                      <button type="button" class="ps-x" (click)="closePda()" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+                    <h3 class="ps-pname ps-rv" [style.--len]="o.full.length">{{ o.full }}</h3>
+                    <div class="ps-mid ps-rv">
+                      <div class="ps-holo" (contextmenu)="photoMenu($event)" (click)="menu.set(null)"
+                        [attr.title]="canPhoto() ? 'Right-click to add a product photo' : null">
+                        <div class="ps-scan"></div>
+                        <span class="ps-rk">#{{ o.rank2 }}</span>
+                        @if (o.photoUrl) {
+                          <img class="ps-img" [class.ps-hg]="photoMode() === 'hg'" [src]="o.photoUrl" [alt]="o.full">
+                        } @else if (o.knife) {
+                          <div class="ps-knife" aria-hidden="true">
+                            @for (z of knifeLayers; track z; let n = $index) {
+                              <svg [class.ps-face2]="n === 0 || n === knifeLayers.length - 1" [style.transform]="'translateZ(' + z + 'px)'" viewBox="0 0 200 72" fill="none" stroke-linejoin="round" stroke-linecap="round">
+                                <path class="ps-bl" d="M10 4 H128 Q134 4 134 10 V54 Q134 60 128 60 H22 Q8 60 6 48 V8 Q6 4 10 4 Z"></path>
+                                <circle class="ps-bl" cx="24" cy="16" r="5"></circle>
+                                <path class="ps-ed" d="M12 50 Q20 54 30 54 H130"></path>
+                                <path class="ps-hd" d="M134 22 H142 V42 H134 Z"></path>
+                                <path class="ps-hd" d="M142 23 H184 Q194 23 194 32 Q194 41 184 41 H142 Z"></path>
+                                <circle class="ps-hd" cx="156" cy="32" r="2.6"></circle><circle class="ps-hd" cx="170" cy="32" r="2.6"></circle><circle class="ps-hd" cx="183" cy="32" r="2.6"></circle>
+                              </svg>
+                            }
+                          </div>
+                        } @else {
+                          <div class="ps-cube" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                        }
+                        <span class="ps-tag">{{ photoNote() || o.scanTag }}</span>
+                        <input #photoInput type="file" accept="image/jpeg,image/png,image/webp" hidden (change)="photoChosen($event, o.full)" aria-label="Upload product photo">
+                        @if (menu(); as m) {
+                          <div class="ps-ctx" role="menu" [style.left.px]="m.x" [style.top.px]="m.y" (click)="$event.stopPropagation()">
+                            <button type="button" role="menuitem" (click)="menu.set(null); photoInput.click()">{{ o.photoUrl ? 'Replace product photo' : 'Upload product photo' }}</button>
+                            @if (o.photoUrl) {
+                              <button type="button" role="menuitem" (click)="togglePhotoMode()">{{ photoMode() === 'hg' ? 'Show in true colours' : 'Show as hologram' }}</button>
+                              <button type="button" role="menuitem" (click)="removePhoto(o.full)">Remove photo</button>
+                            }
+                          </div>
+                        }
+                      </div>
+                      <div class="ps-stats">
+                        @for (r of o.rows; track r.k) {
+                          <div class="ps-sr"><small>{{ r.k }}</small><b>{{ r.v }}</b></div>
+                        }
+                        @if (o.status) { <span class="ps-chip">{{ o.status }}</span> }
+                        <div class="ps-meter">
+                          <span class="ps-cap"><span>{{ o.barLab }}</span><span>{{ o.barVal }}</span></span>
+                          <div class="ps-bar" role="img" [attr.aria-label]="o.barAria"><span [style.width]="'calc(' + o.barPct + '% - 4px)'"></span></div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="ps-price ps-rv">
+                      <small>Avg selling price</small><b>{{ o.price }}</b>
+                      <span class="ps-sp"></span>
+                      @if (o.twinLabel) { <button type="button" class="ps-lnk" (click)="jumpPda(o.twinShelf, o.twinIndex)">{{ o.twinLabel }}</button> }
+                      <a class="ps-lnk" [routerLink]="o.goLink">{{ o.go }}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M13 6l6 6l-6 6"></path></svg></a>
+                    </div>
+                  </div>
+                }
+              </div>
+            </div>
+          </div>
+        }
+      </section>
+    </ng-template>
   `,
 })
 export class BrandOverviewPageComponent implements OnInit {
@@ -381,6 +716,37 @@ export class BrandOverviewPageComponent implements OnInit {
   readonly money = money;
   readonly number = number;
   private requestId = 0;
+
+  // ---- Pro + Dark motion: cards rise, bars grow, numbers count up (first load of a brand only) ----
+
+  /** True for a short while after a brand's figures first appear; the CSS plays the entrance only then. */
+  readonly intro = signal(false);
+  private introTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private playIntro() {
+    clearTimeout(this.introTimer);
+    this.intro.set(true);
+    this.introTimer = setTimeout(() => this.intro.set(false), 2800);
+    this.armSgMotion();
+  }
+
+  hasDigits(text: unknown) {
+    return typeof text === 'string' && /\d/.test(text);
+  }
+
+  /** "₹33,19,303" -> ₹ 33 , 19 , 303: each digit group counts up on its own; later groups keep their leading zeros. */
+  countParts(text: string) {
+    const parts: { sep: string; v: number; pad: number }[] = [];
+    const re = /(\D*)(\d+)/g;
+    let match: RegExpExecArray | null;
+    let last = 0;
+    while ((match = re.exec(text))) {
+      parts.push({ sep: match[1], v: Number(match[2]), pad: parts.length ? match[2].length : 0 });
+      last = re.lastIndex;
+    }
+    if (last < text.length) parts.push({ sep: text.slice(last), v: -1, pad: 0 });
+    return parts;
+  }
 
   // ---- Pro + Dark Revenue chart and month card (only drawn when revamp() is true) ----
 
@@ -480,7 +846,7 @@ export class BrandOverviewPageComponent implements OnInit {
   /** The selected month for the month card's number. */
   readonly revCurrent = computed(() => {
     const month = this.data()?.months.find((m) => m.monthKey === this.selectedKey());
-    return month ? { month, change: this.monthChange(month) } : null;
+    return month ? { month, change: this.monthChange(month), units: this.unitsChange(month) } : null;
   });
 
   readonly calYears = computed(() => [...new Set((this.data()?.months ?? []).map((m) => Number(m.monthKey.slice(0, 4))))]);
@@ -578,6 +944,7 @@ export class BrandOverviewPageComponent implements OnInit {
     const day = this.selectedDay();
     if (!s?.days || !s.from || !s.to || !day) return null;
     const byDay = new Map(s.days.map((d) => [d.day, d.revenue]));
+    const unitsByDay = new Map(s.days.map((d) => [d.day, d.units]));
     const covered: string[] = [];
     for (let n = Number(s.from.slice(8, 10)); n <= Number(s.to.slice(8, 10)); n++) covered.push(`${s.monthKey}-${String(n).padStart(2, '0')}`);
     const values = covered.map((k) => byDay.get(k) ?? 0);
@@ -585,6 +952,9 @@ export class BrandOverviewPageComponent implements OnInit {
     const revenue = values[index] ?? 0;
     const before = index > 0 ? values[index - 1] : null;
     const pct = before !== null && before > 0 ? Math.round(((revenue - before) / before) * 1000) / 10 : null;
+    const units = unitsByDay.get(day) ?? 0;
+    const unitsBefore = index > 0 ? unitsByDay.get(covered[index - 1]) ?? 0 : null;
+    const unitsPct = unitsBefore !== null && unitsBefore > 0 ? Math.round(((units - unitsBefore) / unitsBefore) * 1000) / 10 : null;
     const note = index <= 0 ? 'First day' : 'Not compared';
     const max = Math.max(...values, 1);
     const x = (i: number) => (values.length > 1 ? (i / (values.length - 1)) * 100 : 50);
@@ -594,11 +964,222 @@ export class BrandOverviewPageComponent implements OnInit {
     return {
       revenue,
       pct,
+      units,
+      unitsPct,
       note,
       label: `${n} ${LONG_MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`,
       path,
       dotX: x(Math.max(index, 0)),
       dotY: (yOf(revenue) / 32) * 100,
+    };
+  });
+
+  // ---- Pro + Dark Stock card: a half pie of listings per status (left to right), units shown on hover ----
+
+  // ---- Stock + ad spend row: its charts wait, empty, until the page is first scrolled (Revenue fills the first
+  // screen, so playing on load would happen out of sight), then play once. On a tall window where the row is
+  // already in view, they play straight away. ----
+  readonly sgPhase = signal<'wait' | 'play' | 'done'>('done');
+  private sgTimer: ReturnType<typeof setTimeout> | undefined;
+  private sgCheck: ReturnType<typeof setTimeout> | undefined;
+  private readonly onFirstScroll = () => this.startSgMotion();
+
+  private armSgMotion() {
+    this.disarmSgMotion();
+    clearTimeout(this.sgTimer);
+    if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.sgPhase.set('done');
+      return;
+    }
+    this.sgPhase.set('wait');
+    document.addEventListener('scroll', this.onFirstScroll, { capture: true, passive: true });
+    this.sgCheck = setTimeout(() => {
+      const row = document.querySelector('.sg-row');
+      if (row && row.getBoundingClientRect().top < window.innerHeight * 0.8) this.startSgMotion();
+    }, 400);
+  }
+
+  private startSgMotion() {
+    if (this.sgPhase() !== 'wait') return;
+    this.disarmSgMotion();
+    this.sgPhase.set('play');
+    this.sgTimer = setTimeout(() => this.sgPhase.set('done'), 2600);
+  }
+
+  private disarmSgMotion() {
+    clearTimeout(this.sgCheck);
+    if (typeof document !== 'undefined') document.removeEventListener('scroll', this.onFirstScroll, { capture: true });
+  }
+
+  // ---- Ad spend ring (Chrome-style): three sections around a white ring and a blue centre ----
+
+  /** The section under the pointer (or its legend row); '' = none. */
+  readonly adsHover = signal('');
+  /** The section popping out or settling back: a copy of it is drawn on top, so only its colour shows where it overlaps. */
+  readonly adsLast = signal('');
+  /** True while that copy jumps to a new section's resting shape (no transition), just before it grows. */
+  readonly adsSnap = signal(true);
+  private adsTimer: ReturnType<typeof setTimeout> | undefined;
+  private adsToken = 0;
+
+  adsEnter(key: string) {
+    clearTimeout(this.adsTimer);
+    const token = ++this.adsToken;
+    if (this.adsLast() === key) {
+      this.adsSnap.set(false);
+      this.adsHover.set(key);
+      return;
+    }
+    this.adsSnap.set(true);
+    this.adsHover.set('');
+    this.adsLast.set(key);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (token !== this.adsToken) return;
+      this.adsSnap.set(false);
+      this.adsHover.set(key);
+    }));
+  }
+
+  adsLeave() {
+    this.adsToken++;
+    this.adsHover.set('');
+    clearTimeout(this.adsTimer);
+    this.adsTimer = setTimeout(() => {
+      this.adsSnap.set(true);
+      this.adsLast.set('');
+    }, 360);
+  }
+
+  readonly ads = computed(() => {
+    const c = this.data()?.campaign;
+    const split = c?.spendSplit;
+    if (!c || !split || !split.parts.length) return null;
+    const hover = this.adsHover();
+    const last = this.adsLast();
+    const total = split.parts.reduce((sum, p) => sum + p.spend, 0);
+    const R = 150, r = 68, turn = (5 * Math.PI) / 180;
+    const P = (radius: number, angle: number) => `${(radius * Math.cos(angle)).toFixed(2)} ${(-radius * Math.sin(angle)).toFixed(2)}`;
+    // a section from tangent point s0 to s1 on the inner ring, rim radius Ro: both straight edges stay tangent to the ring
+    const shape = (s0: number, s1: number, Ro: number) => {
+      const off = Math.atan(Math.sqrt(Ro * Ro - r * r) / r);
+      const large = s1 - s0 > Math.PI ? 1 : 0;
+      return `M${P(r, s0)} L${P(Ro, s0 - off)} A${Ro} ${Ro} 0 ${large} 0 ${P(Ro, s1 - off)} L${P(r, s1)} A${r} ${r} 0 ${large} 1 ${P(r, s0)} Z`;
+    };
+    const span = (2 * Math.PI) / split.parts.length; // equal sections, like the logo; the figures are in the centre
+    let angle = Math.PI / 2; // the first edge is tangent at the top of the ring and runs right
+    const secs = split.parts.map((p) => {
+      const a0 = angle, a1 = angle + span;
+      angle = a1;
+      // hover: the rim grows 10px and the leading edge turns 5 degrees forward round the ring; the trailing edge stays,
+      // so no gap opens behind it and nothing dark ever shows
+      const d = hover === p.key ? shape(a0, a1 + turn, R + 10) : shape(a0, a1, R);
+      return { key: p.key, color: ADS_COLOR[p.key] ?? '#6E7681', d, css: `path('${d}')` };
+    });
+    const share = (n: number) => (total > 0 ? `${Math.round((n / total) * 100)}%` : '0%');
+    const roasText = (x: number | null) => (x === null ? 'n/a' : `${x.toFixed(1)}x`);
+    const h = split.parts.find((p) => p.key === hover);
+    return {
+      hover,
+      secs,
+      top: last ? secs.find((s) => s.key === last) ?? null : null,
+      parts: split.parts.map((p) => ({
+        key: p.key,
+        label: p.label,
+        color: ADS_COLOR[p.key] ?? '#6E7681',
+        aria: `${p.label}: ${this.fullMoney(p.spend)}, ${share(p.spend)} of spend, ROAS ${roasText(p.roas)}`,
+      })),
+      pane: h
+        ? [{ key: h.key, big: this.fullMoney(h.spend), share: share(h.spend), roas: roasText(h.roas), good: h.roas !== null && h.roas >= split.benchmark }]
+        : [{ key: '', big: c.roas === null ? 'n/a' : `${c.roas}x`, share: '', roas: '', good: true }],
+      aria: `Ad spend split: ${split.parts.map((p) => `${p.label} ${this.fullMoney(p.spend)}`).join(', ')}. Overall ROAS ${c.roas === null ? 'n/a' : c.roas + 'x'}.`,
+    };
+  });
+
+  /** The status under the pointer (slice or legend row); '' = none. */
+  readonly sgHover = signal('');
+
+  /** Centre fade behind the total: one smooth curve (many stops, no kinks), so no rings show. */
+  readonly sgFadeStops = Array.from({ length: 25 }, (_, i) => {
+    const t = i / 24;
+    return { o: t.toFixed(3), a: (0.8 * Math.exp(-((t / 0.5) ** 2) * 1.4) * (1 - t ** 6)).toFixed(3) };
+  });
+
+  readonly sg = computed(() => {
+    const inv = this.data()?.inventory;
+    if (!inv) return null;
+    const hover = this.sgHover();
+    const statuses = inv.statuses ?? [];
+    const total = statuses.reduce((sum, s) => sum + s.listings, 0);
+    const cx = 200, cy = 200, R = 192;
+    const pt = (radius: number, angle: number) => `${(cx + radius * Math.cos(angle)).toFixed(2)} ${(cy - radius * Math.sin(angle)).toFixed(2)}`;
+    let angle = Math.PI; // the left end; the slices run over the top to the right
+    const wedges: SgWedge[] = statuses.filter((s) => s.listings > 0).map((s) => {
+      const end = angle - (Math.PI * s.listings) / total;
+      const wedge: SgWedge = {
+        key: s.key,
+        label: s.label,
+        listings: s.listings,
+        units: s.units,
+        d: `M${cx} ${cy} L${pt(R, angle)} A${R} ${R} 0 0 1 ${pt(R, end)} Z`,
+        fill: SG_FILL[s.key] ?? SG_COLOR[s.key] ?? '#6E7681',
+        color: SG_COLOR[s.key] ?? '#6E7681',
+        aria: `${s.label}: ${number(s.units)} units in stock, ${number(s.listings)} ${s.listings === 1 ? 'listing' : 'listings'}`,
+        mid: (angle + end) / 2,
+      };
+      angle = end;
+      return wedge;
+    });
+
+    // Healthy keeps a tag outside the edge: a dot at the middle of its slice, a line straight up, the tag above,
+    // high enough to clear the half circle. Near the top (no room above) it sits on the slice instead.
+    const tags: { key: string; x: number; y: number; text: string; color: string; outside: boolean }[] = [];
+    let lead: { d: string; x: string; y: string } | null = null;
+    const inside = (w: SgWedge) => ({
+      key: w.key,
+      x: ((cx + R * 0.64 * Math.cos(w.mid)) / 400) * 100,
+      y: ((cy - R * 0.64 * Math.sin(w.mid)) / 202) * 100,
+      text: `${number(w.units)} units`,
+      color: w.color,
+      outside: false,
+    });
+    const healthy = wedges.find((w) => w.key === 'healthy');
+    if (healthy) {
+      const text = `${number(healthy.units)} units`;
+      const half = (26 + text.length * 7) / 2 / 1.1; // the tag's half width in chart units (chart drawn at about 440px)
+      const bx = cx + R * Math.cos(healthy.mid);
+      const by = cy - R * Math.sin(healthy.mid);
+      const edge = Math.min(Math.abs(bx + half - cx), R);
+      const top = Math.min(by - 14, cy - Math.sqrt(R * R - edge * edge) - 8);
+      if (healthy.mid > (2 * Math.PI) / 3 && top > 24) {
+        lead = { d: `M${bx.toFixed(1)} ${by.toFixed(1)}V${top.toFixed(1)}`, x: bx.toFixed(1), y: by.toFixed(1) };
+        tags.push({ key: 'healthy', x: (bx / 400) * 100, y: (top / 202) * 100, text, color: healthy.color, outside: true });
+      } else {
+        tags.push(inside(healthy));
+      }
+    }
+    const hovered = wedges.find((w) => w.key === hover && w.key !== 'healthy');
+    if (hovered) tags.push(inside(hovered));
+
+    // The total's glass border takes the colour of the slice right behind each point (same centre as the chart).
+    let from = 0;
+    const stops = wedges.map((w) => {
+      const to = from + (180 * w.listings) / total;
+      const stop = `${w.color} ${from.toFixed(2)}deg ${to.toFixed(2)}deg`;
+      from = to;
+      return stop;
+    });
+    const ring = stops.length
+      ? `conic-gradient(from 270deg at 50% 100%, ${stops.join(', ')}, ${wedges[wedges.length - 1].color} 180deg 360deg)`
+      : 'linear-gradient(#2a2a2a, #2a2a2a)';
+
+    return {
+      wedges,
+      hover,
+      tags,
+      lead,
+      ring,
+      totalText: number(inv.totalStock),
+      aria: `Stock by status: ${wedges.map((w) => `${w.label} ${number(w.units)} units`).join(', ')}`,
     };
   });
 
@@ -669,6 +1250,16 @@ export class BrandOverviewPageComponent implements OnInit {
     return { pct: Math.round(((m.revenue - previous.revenue) / previous.revenue) * 1000) / 10, label: '' };
   }
 
+  /** Units sold vs the calendar month before, with the same rules as monthChange. */
+  private unitsChange(m: SalesMonth): MonthChange {
+    if (m.partial) return { pct: null, label: 'Partial' };
+    const months = this.data()?.months ?? [];
+    if (months[0]?.monthKey === m.monthKey) return { pct: null, label: 'First month' };
+    const previous = months.find((x) => x.monthKey === this.previousMonthKey(m.monthKey));
+    if (!previous || previous.partial || previous.units <= 0) return { pct: null, label: 'Not compared' };
+    return { pct: Math.round(((m.units - previous.units) / previous.units) * 1000) / 10, label: '' };
+  }
+
   private consecutive(months: SalesMonth[]) {
     const index = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7));
     return months.every((m, i) => i === 0 || index(m.monthKey) - index(months[i - 1].monthKey) === 1);
@@ -706,6 +1297,14 @@ export class BrandOverviewPageComponent implements OnInit {
   }
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.introTimer);
+      clearTimeout(this.sgTimer);
+      clearTimeout(this.adsTimer);
+      clearTimeout(this.pdaTimer);
+      clearTimeout(this.holdTimer);
+      this.disarmSgMotion();
+    });
     effect(() => {
       const brand = this.ui.focusedBrand();
       untracked(() => {
@@ -713,6 +1312,9 @@ export class BrandOverviewPageComponent implements OnInit {
         this.viewYear.set(null);
         this.dayView.set(false);
         this.pickedDay.set('');
+        this.pdaPick.set(null);
+        this.pdaPhase.set('');
+        void this.loadPhotos(brand);
         void this.load(brand, '');
       });
     });
@@ -744,6 +1346,7 @@ export class BrandOverviewPageComponent implements OnInit {
     try {
       const result = await this.api.brandOverview(brand, month);
       if (id === this.requestId) {
+        if (!this.data()) this.playIntro(); // a brand's first figures: play the entrance (not on a month change)
         this.data.set(result);
         this.loadedMonth.set(month);
         if (!month) this.latestPeriod.set(this.latestPeriodOf(result));
@@ -858,6 +1461,260 @@ export class BrandOverviewPageComponent implements OnInit {
     if (fy === ty && fm === tm) return fd === td ? `${fd} ${SHORT_MONTHS[fm - 1]} ${fy}` : `${fd}-${td} ${SHORT_MONTHS[fm - 1]} ${fy}`;
     if (fy === ty) return `${fd} ${SHORT_MONTHS[fm - 1]} - ${td} ${SHORT_MONTHS[tm - 1]} ${fy}`;
     return `${this.formatDate(from)} - ${this.formatDate(to)}`;
+  }
+
+
+  // ---- Pro + Dark Products shelf: glass tabs (top products, best sellers in stock) and the product PDA ----
+
+  private readonly auth = inject(AuthService);
+  /** Product photos of the shown brand: lower-case product name -> version (changes when a photo is replaced). */
+  readonly photos = signal<Map<string, { product: string; v: string }>>(new Map());
+  readonly pda = computed(() => this.pdaView());
+  readonly pdaPhase = signal<'' | 'boot' | 'live' | 'off'>('');
+  readonly pdaOrigin = signal('50% 50%');
+  readonly menu = signal<{ x: number; y: number } | null>(null);
+  readonly photoMode = signal<'hg' | 'tc'>('hg');
+  readonly photoNote = signal('');
+  /** Seven copies of the cleaver outline, 2px apart in depth, so the wireframe reads as a solid knife while it turns. */
+  readonly knifeLayers = [-6, -4, -2, 0, 2, 4, 6];
+  private readonly pdaPick = signal<{ shelf: 't' | 'l'; i: number } | null>(null);
+  readonly pdaKey = computed(() => {
+    const p = this.pdaPick();
+    return p && this.pdaPhase() !== 'off' ? p.shelf + p.i : '';
+  });
+  private pdaTimer: ReturnType<typeof setTimeout> | undefined;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  private photoBrand = '';
+
+  readonly canPhoto = computed(() => this.auth.can('upload'));
+  readonly shelfPeriod = computed(() => (this.loadedMonth() ? this.monthLabel(this.loadedMonth()) : this.latestPeriod() || 'latest upload'));
+
+  /** Shelf name: without the brand in front and without a pack size in brackets at the end (the PDA shows the full name). */
+  private shortName(name: string) {
+    const brand = (this.data()?.brand || '').trim();
+    let out = name.trim();
+    if (brand && out.toLowerCase().startsWith(brand.toLowerCase() + ' ')) out = out.slice(brand.length + 1);
+    out = out.replace(/\s*\([^)]*\)\s*$/, '');
+    return out || name;
+  }
+
+  /** Font size that keeps the name on one line down the 150px tab (Geist Mono glyph ~0.64em with its spacing). */
+  private tabFont(text: string) {
+    return Math.max(6, Math.min(12.5, 150 / (Math.max(1, text.length) * 0.64)));
+  }
+
+  /** Days of stock at the last 30 days' pace: 60+ healthy, 15 to 60 reorder now, under 15 reorder urgently. */
+  private cover(stock: number, sold30: number) {
+    const days = sold30 > 0 ? stock / (sold30 / 30) : Infinity;
+    if (days >= 60) return { days, label: 'Healthy', color: '#009E73' };
+    if (days >= 15) return { days, label: 'Reorder now', color: '#F0E442' };
+    return { days, label: 'Reorder urgently', color: '#E69F00' };
+  }
+
+  readonly topTabs = computed(() => {
+    const list = this.data()?.sales?.topProducts ?? [];
+    const max = Math.max(1, ...list.map((p) => p.revenue));
+    return list.map((p, i) => {
+      const short = this.shortName(p.productName);
+      return {
+        full: p.productName, short, fs: this.tabFont(short), val: this.compactMoney(p.revenue),
+        fill: Math.round((p.revenue / max) * 100),
+        aria: `Top product ${i + 1}: ${p.productName}, ${money(p.revenue, 0)}. Open details`,
+      };
+    });
+  });
+
+  readonly lowTabs = computed(() => {
+    const list = this.data()?.inventory?.topSellers ?? [];
+    const max = Math.max(1, ...list.map((p) => p.unitsSold30));
+    return list.map((p, i) => {
+      const short = this.shortName(p.productName);
+      return {
+        full: p.productName, short, fs: this.tabFont(short), val: `${number(p.unitsSold30)} sold`,
+        fill: Math.round((p.unitsSold30 / max) * 100), color: this.cover(p.stock, p.unitsSold30).color,
+        aria: `Best seller ${i + 1}: ${p.productName}, ${number(p.unitsSold30)} sold, ${number(p.stock)} in stock. Open details`,
+      };
+    });
+  });
+
+  private pdaView() {
+    const pick = this.pdaPick();
+    const d = this.data();
+    if (!pick || !d) return null;
+    const top = d.sales?.topProducts ?? [];
+    const low = d.inventory?.topSellers ?? [];
+    const key = (n: string) => n.trim().toLowerCase();
+    const photo = (name: string) => {
+      const p = this.photos().get(key(name));
+      return p ? this.api.productPhotoUrl(d.brand, p.product, p.v) : '';
+    };
+    const rank2 = String(pick.i + 1).padStart(2, '0');
+    if (pick.shelf === 't') {
+      const p = top[pick.i];
+      if (!p) return null;
+      const pct = Math.round((p.revenue / Math.max(1, top[0].revenue)) * 100);
+      const twin = low.findIndex((x) => key(x.productName) === key(p.productName));
+      const photoUrl = photo(p.productName);
+      return {
+        shelf: 'Top products', feed: 'sales', rank2, full: p.productName, photoUrl,
+        knife: !photoUrl && /knife|cleaver/i.test(p.productName),
+        scanTag: this.scanTag(photoUrl, p.productName),
+        rows: [{ k: 'Revenue', v: money(p.revenue, 0) }, { k: 'Units sold', v: number(p.units) }, { k: 'Share of revenue', v: `${p.sharePct}%` }],
+        status: '', statusColor: '',
+        barLab: 'Vs top product', barVal: `${pct}%`, barPct: pct, barAria: `${pct}% of the number one product`,
+        price: p.units > 0 ? money(p.revenue / p.units, 0) : '-',
+        twinLabel: twin >= 0 ? `Also #${twin + 1} best seller` : '', twinShelf: 'l' as const, twinIndex: twin,
+        go: 'Open in Sales', goLink: '/sales-performance',
+      };
+    }
+    const p = low[pick.i];
+    if (!p) return null;
+    const c = this.cover(p.stock, p.unitsSold30);
+    const days = Number.isFinite(c.days) ? Math.round(c.days) : null;
+    const pct = days === null ? 100 : Math.min(100, Math.round((days / 60) * 100));
+    const twin = top.findIndex((x) => key(x.productName) === key(p.productName));
+    const photoUrl = photo(p.productName);
+    return {
+      shelf: 'Best sellers in stock', feed: 'stock', rank2, full: p.productName, photoUrl,
+      knife: !photoUrl && /knife|cleaver/i.test(p.productName),
+      scanTag: this.scanTag(photoUrl, p.productName),
+      rows: [{ k: 'Sold, 30 days', v: number(p.unitsSold30) }, { k: 'In stock', v: number(p.stock) }, { k: 'Days of stock', v: days === null ? 'No sales' : number(days) }],
+      status: c.label, statusColor: c.color,
+      barLab: 'Days of stock vs 60-day target', barVal: days === null ? '-' : `${days} / 60`, barPct: pct,
+      barAria: days === null ? 'No sales in the last 30 days' : `${days} days of stock, target 60`,
+      price: p.price ? money(p.price, 0) : '-',
+      twinLabel: twin >= 0 ? `Also #${twin + 1} top product` : '', twinShelf: 't' as const, twinIndex: twin,
+      go: 'Open in Inventory', goLink: '/inventory',
+    };
+  }
+
+  private scanTag(photoUrl: string, name: string) {
+    if (photoUrl) return 'Item scan // product photo';
+    if (/knife|cleaver/i.test(name)) return 'Item scan // cleaver, 3D wireframe';
+    return this.canPhoto() ? 'Item scan // right-click to add a photo' : 'Item scan // no photo yet';
+  }
+
+  /** Opens the PDA from a tab: it flies out of that tab, boots (screen on, three lines, loader), then shows the product. */
+  openPda(shelf: 't' | 'l', i: number, event?: Event) {
+    clearTimeout(this.holdTimer);
+    clearTimeout(this.pdaTimer);
+    const tab = event?.currentTarget as HTMLElement | undefined;
+    const card = tab?.closest('.ps-card') as HTMLElement | null;
+    if (tab && card) {
+      const c = card.getBoundingClientRect();
+      const r = tab.getBoundingClientRect();
+      // the PDA box is 90% x 70% of the card, from 5% / 15%
+      const ox = ((r.left + r.width / 2 - c.left - c.width * 0.05) / (c.width * 0.9)) * 100;
+      const oy = ((r.top + r.height / 2 - c.top - c.height * 0.15) / (c.height * 0.7)) * 100;
+      this.pdaOrigin.set(`${ox.toFixed(1)}% ${oy.toFixed(1)}%`);
+    } else {
+      this.pdaOrigin.set('50% 50%');
+    }
+    this.menu.set(null);
+    this.photoNote.set('');
+    this.pdaPick.set({ shelf, i });
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.pdaPhase.set(reduce ? 'live' : 'boot');
+    if (!reduce) {
+      this.pdaTimer = setTimeout(() => {
+        this.pdaPhase.set('live');
+        setTimeout(() => (document.querySelector('.ps-x') as HTMLElement | null)?.focus(), 0);
+      }, 1800);
+    }
+  }
+
+  /** Hovering a tab fills its glass; when full (1.25s) the PDA opens by itself. Leaving earlier cancels it. */
+  holdTab(shelf: 't' | 'l', i: number, event: Event) {
+    clearTimeout(this.holdTimer);
+    if (this.pdaPick()) return;
+    const target = event.currentTarget;
+    this.holdTimer = setTimeout(() => this.openPda(shelf, i, { currentTarget: target } as unknown as Event), 1250);
+  }
+
+  letGoTab() {
+    clearTimeout(this.holdTimer);
+  }
+
+  jumpPda(shelf: 't' | 'l', i: number) {
+    if (i < 0) return;
+    this.menu.set(null);
+    this.photoNote.set('');
+    this.pdaPick.set({ shelf, i });
+  }
+
+  closePda() {
+    if (!this.pdaPick() || this.pdaPhase() === 'off') return;
+    clearTimeout(this.pdaTimer);
+    this.menu.set(null);
+    this.pdaPhase.set('off');
+    this.pdaTimer = setTimeout(() => {
+      this.pdaPick.set(null);
+      this.pdaPhase.set('');
+    }, 520);
+  }
+
+  /** Right-click on the scan panel: a small menu to upload, show or remove the product photo (people who may upload). */
+  photoMenu(event: MouseEvent) {
+    if (!this.canPhoto()) return;
+    event.preventDefault();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    this.menu.set({
+      x: Math.max(4, Math.min(event.clientX - box.left, box.width - 200)),
+      y: Math.max(4, Math.min(event.clientY - box.top, box.height - 110)),
+    });
+  }
+
+  togglePhotoMode() {
+    this.photoMode.update((m) => (m === 'hg' ? 'tc' : 'hg'));
+    this.menu.set(null);
+  }
+
+  async photoChosen(event: Event, product: string) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const brand = this.data()?.brand;
+    if (!file || !brand) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { this.photoNote.set('Use a JPEG, PNG or WebP photo'); return; }
+    if (file.size > 5 * 1024 * 1024) { this.photoNote.set('A photo can be at most 5 MB'); return; }
+    this.photoNote.set('Uploading photo …');
+    try {
+      const saved = await this.api.uploadProductPhoto(brand, product, file);
+      const next = new Map(this.photos());
+      next.set(saved.product.trim().toLowerCase(), saved);
+      this.photos.set(next);
+      this.photoNote.set('');
+    } catch (err) {
+      this.photoNote.set(err instanceof Error ? err.message : 'The photo could not be saved');
+    }
+  }
+
+  async removePhoto(product: string) {
+    const brand = this.data()?.brand;
+    this.menu.set(null);
+    if (!brand) return;
+    try {
+      await this.api.removeProductPhoto(brand, product);
+      const next = new Map(this.photos());
+      next.delete(product.trim().toLowerCase());
+      this.photos.set(next);
+    } catch (err) {
+      this.photoNote.set(err instanceof Error ? err.message : 'The photo could not be removed');
+    }
+  }
+
+  /** Which products of the brand have a photo (once per brand; uploads and removals update the map in place). */
+  private async loadPhotos(brand: string) {
+    if (!brand || brand === this.photoBrand) return;
+    this.photoBrand = brand;
+    this.photos.set(new Map());
+    try {
+      const res = await this.api.productPhotos(brand);
+      if (this.photoBrand !== brand) return;
+      this.photos.set(new Map(res.photos.map((p) => [p.product.trim().toLowerCase(), p])));
+    } catch {
+      // No photos table yet (db/product-photos.sql not run) or offline: the shelf just shows the wireframes.
+    }
   }
 
   dateText(date: string | null) {

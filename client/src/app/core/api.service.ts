@@ -48,6 +48,7 @@ import {
   UploadUndoResult,
   BrandReport,
   BrandNote,
+  ProductPhoto,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -225,6 +226,27 @@ export class ApiService {
   brandOverview(brand: string, month = '') {
     const monthQuery = month ? `&month=${encodeURIComponent(month)}` : '';
     return this.get<BrandOverview>(`/api/brand-overview?brand=${encodeURIComponent(brand)}${monthQuery}`);
+  }
+
+  // ---- Product photos (Overview Products shelf; files in Supabase Storage, see routes/productPhotos.js) ----
+  productPhotos(brand: string) {
+    return this.get<{ brand: string; photos: ProductPhoto[] }>(`/api/product-photos?brand=${encodeURIComponent(brand)}`);
+  }
+
+  /** Image URL for <img src>; v changes whenever the photo is replaced, so the browser cache never shows an old one. */
+  productPhotoUrl(brand: string, product: string, v: string) {
+    return `/api/product-photos/image?brand=${encodeURIComponent(brand)}&product=${encodeURIComponent(product)}&v=${encodeURIComponent(v)}`;
+  }
+
+  uploadProductPhoto(brand: string, product: string, file: File) {
+    const body = new FormData();
+    body.append('photo', file);
+    const url = `/api/product-photos?brand=${encodeURIComponent(brand)}&product=${encodeURIComponent(product)}`;
+    return this.call(this.http.post<ProductPhoto>(url, body), url);
+  }
+
+  removeProductPhoto(brand: string, product: string) {
+    return this.delete<{ ok: boolean }>(`/api/product-photos?brand=${encodeURIComponent(brand)}&product=${encodeURIComponent(product)}`);
   }
 
   // ---- Strategy tab (paste inside the ApiService class, e.g. after brandOverview) ----

@@ -94,3 +94,23 @@ CREATE TABLE IF NOT EXISTS brand_notes (
 CREATE INDEX IF NOT EXISTS idx_brand_notes_brand ON brand_notes (brand_key, urgent DESC, created_at DESC);
 -- No policies: only the server's service-role key (which bypasses RLS) can read or write.
 ALTER TABLE brand_notes ENABLE ROW LEVEL SECURITY;
+
+-- Product photos (Dec 2026): see db/product-photos.sql for notes. Same statements, for new installs.
+CREATE TABLE IF NOT EXISTS product_photos (
+  brand_key      TEXT NOT NULL,                     -- lower-case, trimmed brand name
+  product_key    TEXT NOT NULL,                     -- lower-case, trimmed product name
+  brand          TEXT NOT NULL,                     -- names as shown in the app
+  product_name   TEXT NOT NULL,
+  path           TEXT NOT NULL,                     -- object path inside the product-photos bucket
+  content_type   TEXT NOT NULL,
+  uploaded_by    UUID REFERENCES admin_users(id) ON DELETE SET NULL,
+  uploaded_by_name TEXT NOT NULL DEFAULT '',
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (brand_key, product_key)
+);
+
+ALTER TABLE product_photos ENABLE ROW LEVEL SECURITY;
+
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('product-photos', 'product-photos', false)
+ON CONFLICT (id) DO NOTHING;

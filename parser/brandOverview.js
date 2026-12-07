@@ -7,9 +7,21 @@ const {
   aggregateTotals,
   aggregateByCampaign,
 } = require('./campaignStore');
+const { splitAdSpend } = require('./adSpendSplit');
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const TOP_N = 5;
+
+// Stock statuses in the order the Overview's half pie draws them (left to right). Awaiting Incoming is a kind of
+// Out of Stock (zero stock, an order on the way), so it is counted inside Out of Stock here.
+const STOCK_ORDER = [
+  { key: 'healthy', label: 'Healthy' },
+  { key: 'covered', label: 'Covered by Incoming' },
+  { key: 'nosales', label: 'No Recent Sales' },
+  { key: 'now', label: 'Reorder Now' },
+  { key: 'urgent', label: 'Reorder Urgently' },
+  { key: 'out', label: 'Out of Stock' },
+];
 
 /**
  * @param {object} input
@@ -32,8 +44,8 @@ function buildBrandOverview(input) {
       ? monthSalesSection(input.monthSlots || [], month, input.months || [])
       : salesSection(input.cityRows || [], input.productRows || [], input.salesUpload || null),
     // Stock is always the current snapshot, never month-specific.
-    inventory: inventorySection(input.inventoryRows || [], input.inventoryUpload || null),
-    campaign: campaignSection(input.campaignStore, input.brand, month),
+    inventory: inventorySection(input.inventoryRows || [], input.inventoryUpload || null, input.productRows || []),
+    campaign: campaignSection(input.campaignStore, input.brand, month, input.inventoryRows || []),
     months: input.months || [],
   };
 }
@@ -59,11 +71,21 @@ function salesSection(cityRows, productRows, upload) {
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, TOP_N)
       .map((c) => ({ city: c.city, revenue: round2(c.revenue), sharePct: share(c.revenue) })),
+    // every city with sales (not just the top 5), for the Overview India map: it adds cities up by state
+    cities: allCities(cityRows.map((c) => [c.city, c.revenue])),
     topProducts: [...productRows]
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, TOP_N)
       .map((p) => ({ productName: p.productName, revenue: round2(p.revenue), units: p.units, sharePct: share(p.revenue) })),
   };
+}
+
+/** [city, revenue] pairs -> every city with revenue above zero, biggest first (Overview India map). */
+function allCities(pairs) {
+  return pairs
+    .filter(([, revenue]) => revenue > 0)
+    .map(([city, revenue]) => ({ city, revenue: round2(revenue) }))
+    .sort((a, b) => b.revenue - a.revenue);
 }
 
 /** Sales for one calendar month from its stored monthly slot(s); null when the brand has none. */
@@ -121,6 +143,7 @@ function monthSalesSection(slots, monthKey, months) {
     topCities: Array.from(cities, ([city, value]) => ({ city, revenue: round2(value), sharePct: share(value) }))
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, TOP_N),
+    cities: allCities(Array.from(cities)),
     topProducts: Array.from(products.values())
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, TOP_N)
@@ -128,8 +151,13 @@ function monthSalesSection(slots, monthKey, months) {
   };
 }
 
-function inventorySection(rows, upload) {
+function inventorySection(rows, upload, productRows) {
   if (!rows.length) return null;
+  // Average selling price from the latest sales upload (revenue / units), for the Products shelf; null when not sold there.
+  const priceOf = new Map();
+  for (const p of productRows) {
+    if (p.units > 0 && p.revenue > 0) priceOf.set(String(p.productName).trim().toLowerCase(), Math.round((p.revenue / p.units) * 100) / 100);
+  }
   const byProduct = new Map();
   for (const r of rows) {
     if (!byProduct.has(r.productName)) byProduct.set(r.productName, { productName: r.productName, unitsSold30: 0, stock: 0 });
@@ -146,14 +174,30 @@ function inventorySection(rows, upload) {
     unitsSold30: rows.reduce((sum, r) => sum + (r.unitsSold30 || 0), 0),
     outOfStock: rows.filter((r) => r.stockStatus === 'out').length,
     lowStock: rows.filter((r) => r.stockStatus === 'low').length,
+    statuses: stockStatusCounts(rows),
     topSellers: Array.from(byProduct.values())
       .sort((a, b) => b.unitsSold30 - a.unitsSold30)
-      .slice(0, TOP_N),
+      .slice(0, TOP_N)
+      .map((p) => ({ ...p, price: priceOf.get(String(p.productName).trim().toLowerCase()) ?? null })),
   };
 }
 
+/** Listings (product x warehouse rows) and units in stock per status. Rows carry stockHealth (decorated on read). */
+function stockStatusCounts(rows) {
+  const counts = new Map(STOCK_ORDER.map((s) => [s.key, { key: s.key, label: s.label, listings: 0, units: 0 }]));
+  for (const r of rows) {
+    const raw = r.stockHealth ? r.stockHealth.key : null;
+    const key = raw === 'awaiting' ? 'out' : raw;
+    const c = counts.get(key);
+    if (!c) continue;
+    c.listings += 1;
+    c.units += Math.max(0, r.totalStockAvailable || 0);
+  }
+  return Array.from(counts.values());
+}
+
 /** The brand's campaign month (the most recent one, or `month` when given), both sheet types together. */
-function campaignSection(store, brand, month) {
+function campaignSection(store, brand, month, inventoryRows) {
   if (!store || !Array.isArray(store.rows) || !brand) return null;
   const want = String(brand).toLowerCase();
   const brandRows = store.rows.filter((r) => String(r.brandName || '').toLowerCase() === want);
@@ -174,6 +218,8 @@ function campaignSection(store, brand, month) {
     roas: totals.roas,
     campaignCount: campaigns.length,
     bestCampaign: best ? { name: best.campaignName, roas: best.roas } : null,
+    // spend split for the Overview's ad spend chart: out-of-stock products / above 2.7x / below 2.7x
+    spendSplit: splitAdSpend(campaigns, inventoryRows, brand),
   };
 }
 

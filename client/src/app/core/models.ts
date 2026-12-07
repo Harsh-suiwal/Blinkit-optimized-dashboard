@@ -352,6 +352,8 @@ export interface BrandOverview {
     productCount: number;
     days?: SalesDay[] | null; // only when a month was requested; null when that month was uploaded before daily totals were saved
     topCities: { city: string; revenue: number; sharePct: number }[];
+    /** Every city with sales, biggest first (Overview India map). Missing from servers older than Dec 2026. */
+    cities?: { city: string; revenue: number }[];
     topProducts: { productName: string; revenue: number; units: number; sharePct: number }[];
   } | null;
   inventory: {
@@ -363,7 +365,10 @@ export interface BrandOverview {
     unitsSold30: number;
     outOfStock: number;
     lowStock: number;
-    topSellers: { productName: string; unitsSold30: number; stock: number }[];
+    /** Listings and units in stock per status, in the half pie's order (Awaiting Incoming counted in Out of Stock). */
+    statuses?: { key: string; label: string; listings: number; units: number }[];
+    /** price = average selling price from the latest sales upload (revenue / units); null when not sold there. */
+    topSellers: { productName: string; unitsSold30: number; stock: number; price?: number | null }[];
   } | null;
   campaign: {
     periodKey: string;
@@ -373,6 +378,8 @@ export interface BrandOverview {
     roas: number | null;
     campaignCount: number;
     bestCampaign: { name: string; roas: number } | null;
+    /** Spend split for the ad spend chart (out-of-stock products / above 2.7x / below 2.7x); missing on older servers. */
+    spendSplit?: AdSpendSplit | null;
   } | null;
   months: SalesMonth[];
 }
@@ -870,4 +877,14 @@ export interface UploadOptions {
   signal?: AbortSignal;
   /** Adds ?force=1: uploads again a file the duplicate guard already saw today. */
   force?: boolean;
+}
+
+/** One part of the Overview ad spend chart. key: 'out' | 'good' | 'low'. */
+export interface AdSpendPart { key: 'out' | 'good' | 'low'; label: string; spend: number; sales: number; roas: number | null; campaigns: number; }
+export interface AdSpendSplit { benchmark: number; parts: AdSpendPart[]; }
+
+/** A product's photo on the Overview Products shelf; v changes whenever the photo is replaced. */
+export interface ProductPhoto {
+  product: string;
+  v: string;
 }
