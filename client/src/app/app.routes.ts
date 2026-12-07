@@ -14,7 +14,6 @@ import { ReportsPageComponent } from './pages/reports-page.component';
 import { notWhilePresentingGuard, presentGuard } from './core/present.guard';
 import { permGuard } from './core/perm.guard';
 import { StrategyPageComponent } from './pages/strategy-page.component';
-import { UsersPageComponent } from './pages/users-page.component';
 
 export const routes: Routes = [
   {
@@ -38,7 +37,7 @@ export const routes: Routes = [
       { path: 'platforms/zepto', component: ComingSoonPageComponent, canActivate: [notWhilePresentingGuard], data: { title: 'Zepto', description: "A brand's Zepto sales, stock and advertising, as soon as Zepto reports can be uploaded." } },
       { path: 'platforms/flipkart-minutes', component: ComingSoonPageComponent, canActivate: [notWhilePresentingGuard], data: { title: 'Flipkart Minutes', description: "A brand's Flipkart Minutes sales, stock and advertising, as soon as its reports can be uploaded." } },
       { path: 'campaign-analysis', component: CampaignPageComponent },
-      { path: 'users', component: UsersPageComponent, canActivate: [permGuard('manageUsers')] },
+      { path: 'users', loadComponent: () => import('./pages/users-page.component').then((m) => m.UsersPageComponent), canActivate: [permGuard('manageUsers')] }, // own chunk: keeps the initial bundle under the 1 MB budget
     ],
   },
   { path: '**', redirectTo: '' },

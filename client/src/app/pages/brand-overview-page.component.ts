@@ -24,6 +24,16 @@ interface MonthChange { pct: number | null; label: string; }
 const SG_COLOR: Record<string, string> = {
   healthy: '#009E73', covered: '#56B4E9', nosales: '#0072B2', now: '#F0E442', urgent: '#E69F00', out: '#D55E00',
 };
+/** The same statuses retuned for the white Pro + Light card (approved 7 Dec 2026): neighbours alternate light and dark, and the
+ *  three reorder colours darken with urgency (gold, orange, deep red). */
+const SG_COLOR_LIGHT: Record<string, string> = {
+  healthy: '#108A5E', covered: '#4FA3DC', nosales: '#1F4E8C', now: '#C79300', urgent: '#D2560A', out: '#9E1B12',
+};
+/** Pattern colours per theme: base fill and the line or dot drawn over it. */
+const SG_PATTERN = {
+  dark: { covered: '#56B4E9', coveredLine: '#3A88BD', urgent: '#E69F00', urgentLine: '#B07800', out: '#D55E00', outDot: '#F5B88E' },
+  light: { covered: '#4FA3DC', coveredLine: '#2B7BBF', urgent: '#D2560A', urgentLine: '#A8430A', out: '#9E1B12', outDot: '#F2B8AE' },
+};
 const SG_FILL: Record<string, string> = { covered: 'url(#sg-p-covered)', urgent: 'url(#sg-p-urgent)', out: 'url(#sg-p-out)' };
 
 /** Ad spend ring colours (same Okabe-Ito set): out-of-stock products, above 2.7x, below 2.7x. */
@@ -38,7 +48,7 @@ interface RevBar {
   sel: boolean;
   partial: boolean;
   short: boolean;       // too short to hold the pill and the value: the pill floats above it
-  label: string;        // "+16.9%", "−3.9%", "Partial", "First month", "Not compared"
+  label: string;        // "16.9%" (tone says up or down), "Partial", "First month", "Not compared"
   tone: '' | 'up' | 'down';
   fit: string;          // the label's width in em, so a long label shrinks just enough to keep its padding
   val: string;          // "3.29L" (no rupee sign inside the bar)
@@ -109,6 +119,9 @@ interface RevBar {
             <div class="card rev-card" style="--d: 0" [class.is-loading]="loading()">
               <div class="rev-head">
                 <h2 class="rev-title">Revenue</h2>
+                @if (monthPending()) {
+                  <span class="rev-busy" role="status"><i aria-hidden="true"></i>Loading {{ monthPendingLabel() }}</span>
+                }
                 @if (d.months.length) {
                   <div class="rev-seg" role="group" aria-label="Months shown">
                     @for (r of revRanges; track r) {
@@ -138,7 +151,7 @@ interface RevBar {
                         <button type="button" class="rev-col" (click)="pickMonth(b.key)" [attr.aria-label]="b.aria" [attr.aria-pressed]="b.sel">
                           <span class="rev-bar" [class.sel]="b.sel" [class.part]="b.partial" [class.short]="b.short" [style.height.%]="b.h" [style.--i]="i">
                             <span class="rev-dash"></span>
-                            <span class="rev-crown"><span class="rev-ct" [class.rev-up]="b.tone === 'up'" [class.rev-down]="b.tone === 'down'" [style.--rev-em]="b.fit"><span class="rev-tri" [class.rev-tri-down]="b.tone === 'down'" [class.rev-tri-none]="!b.tone"></span>{{ b.label }}</span></span>
+                            <span class="rev-crown"><span class="rev-ct" [class.rev-up]="b.tone === 'up'" [class.rev-down]="b.tone === 'down'" [style.--rev-em]="b.fit"><span class="rev-cn">{{ b.label }}</span></span></span>
                             <span class="rev-val">{{ b.val }}</span>
                           </span>
                           <span class="rev-tip" role="tooltip" [style.bottom]="'calc(' + b.h + '% + 12px)'">{{ b.tipMonth }}<br><b>{{ b.full }}</b><br>{{ b.tipOrders }}</span>
@@ -352,12 +365,12 @@ interface RevBar {
                 <div class="sg-fade">
                   <svg class="sg-svg" viewBox="0 0 400 202" role="img" [attr.aria-label]="g.aria">
                     <defs>
-                      <pattern id="sg-p-covered" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#56B4E9"/><path d="M0 6L6 0M-1 1L1 -1M5 7L7 5M0 0L6 6M-1 5L1 7M5 -1L7 1" stroke="#3A88BD" stroke-width="1"/></pattern>
-                      <pattern id="sg-p-urgent" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#E69F00"/><rect width="3" height="8" fill="#B07800"/></pattern>
-                      <pattern id="sg-p-out" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#D55E00"/><circle cx="3" cy="3" r="1.1" fill="#F5B88E"/></pattern>
+                      <pattern id="sg-p-covered" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" [attr.fill]="sgPat().covered"/><path d="M0 6L6 0M-1 1L1 -1M5 7L7 5M0 0L6 6M-1 5L1 7M5 -1L7 1" [attr.stroke]="sgPat().coveredLine" stroke-width="1"/></pattern>
+                      <pattern id="sg-p-urgent" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" [attr.fill]="sgPat().urgent"/><rect width="3" height="8" [attr.fill]="sgPat().urgentLine"/></pattern>
+                      <pattern id="sg-p-out" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" [attr.fill]="sgPat().out"/><circle cx="3" cy="3" r="1.1" [attr.fill]="sgPat().outDot"/></pattern>
                       <mask id="sg-fill" maskUnits="userSpaceOnUse" x="-10" y="-10" width="420" height="222"><circle class="sg-sweep" cx="200" cy="200" r="98" fill="none" stroke="#fff" stroke-width="196" pathLength="100" stroke-dasharray="50 100" transform="rotate(180 200 200)"/></mask>
                       <radialGradient id="sg-cfade" cx="200" cy="200" r="140" gradientUnits="userSpaceOnUse">
-                        @for (st of sgFadeStops; track st.o) { <stop [attr.offset]="st.o" stop-color="#111113" [attr.stop-opacity]="st.a"/> }
+                        @for (st of sgFadeStops; track st.o) { <stop [attr.offset]="st.o" [attr.stop-color]="light() ? '#FFFFFF' : '#111113'" [attr.stop-opacity]="st.a"/> }
                       </radialGradient>
                     </defs>
                     <g mask="url(#sg-fill)">
@@ -751,7 +764,9 @@ export class BrandOverviewPageComponent implements OnInit {
   // ---- Pro + Dark Revenue chart and month card (only drawn when revamp() is true) ----
 
   /** The Pro look in the dark theme gets the new Revenue chart; every other look keeps the cards and "Revenue by month". */
-  readonly revamp = computed(() => this.ui.look() === 'pro' && this.ui.theme() === 'dark');
+  readonly revamp = computed(() => this.ui.look() === 'pro');
+  /** Pro + Light uses the same Overview with colours retuned for white (Dec 2026). */
+  readonly light = computed(() => this.ui.theme() !== 'dark');
   readonly revRanges: RevRange[] = ['6M', '12M', 'All'];
   readonly revRange = signal<RevRange>('12M');
   /** The year shown on the month card when the arrows moved it away from the selected month's year (null = follow the selection). */
@@ -802,7 +817,8 @@ export class BrandOverviewPageComponent implements OnInit {
       const h = top > 0 ? Math.max(3, (m.revenue / top) * 100) : 3;
       const change = this.monthChange(m);
       const tone: RevBar['tone'] = change.pct === null || change.pct === 0 ? '' : change.pct > 0 ? 'up' : 'down';
-      const label = change.pct === null ? change.label : `${change.pct > 0 ? '+' : change.pct < 0 ? '−' : ''}${Math.abs(change.pct)}%`;
+      // the pill shows the size of the change only; green + rising means up, red + falling means down (the aria label says which)
+      const label = change.pct === null ? change.label : `${Math.abs(change.pct)}%`;
       const [year, month] = m.monthKey.split('-').map(Number);
       const period = m.partial ? this.periodText(m.from, m.to) : '';
       return {
@@ -813,11 +829,11 @@ export class BrandOverviewPageComponent implements OnInit {
         short: h < 30,
         label,
         tone,
-        fit: this.labelEm(label, tone !== ''),
+        fit: this.labelEm(label, false),
         val: this.compactMoney(m.revenue).replace('₹', ''),
         full: this.fullMoney(m.revenue),
         tick: SHORT_MONTHS[month - 1] + (j === 0 || month === 1 ? ` ${String(year).slice(-2)}` : ''),
-        aria: `${m.label}: ${this.fullMoney(m.revenue)}${m.partial ? ', partial month' : ''}`,
+        aria: `${m.label}: ${this.fullMoney(m.revenue)}${m.partial ? ', partial month' : ''}${tone ? `, ${tone} ${label} on the month before` : ''}`,
         tipMonth: m.label + (period ? ` (${period})` : ''),
         tipOrders: `${number(m.orderCount)} unique orders`,
       };
@@ -1104,7 +1120,10 @@ export class BrandOverviewPageComponent implements OnInit {
     return { o: t.toFixed(3), a: (0.8 * Math.exp(-((t / 0.5) ** 2) * 1.4) * (1 - t ** 6)).toFixed(3) };
   });
 
+  readonly sgPat = computed(() => (this.light() ? SG_PATTERN.light : SG_PATTERN.dark));
+
   readonly sg = computed(() => {
+    const COLORS = this.light() ? SG_COLOR_LIGHT : SG_COLOR;
     const inv = this.data()?.inventory;
     if (!inv) return null;
     const hover = this.sgHover();
@@ -1121,8 +1140,8 @@ export class BrandOverviewPageComponent implements OnInit {
         listings: s.listings,
         units: s.units,
         d: `M${cx} ${cy} L${pt(R, angle)} A${R} ${R} 0 0 1 ${pt(R, end)} Z`,
-        fill: SG_FILL[s.key] ?? SG_COLOR[s.key] ?? '#6E7681',
-        color: SG_COLOR[s.key] ?? '#6E7681',
+        fill: SG_FILL[s.key] ?? COLORS[s.key] ?? '#6E7681',
+        color: COLORS[s.key] ?? '#6E7681',
         aria: `${s.label}: ${number(s.units)} units in stock, ${number(s.listings)} ${s.listings === 1 ? 'listing' : 'listings'}`,
         mid: (angle + end) / 2,
       };
@@ -1170,7 +1189,7 @@ export class BrandOverviewPageComponent implements OnInit {
     });
     const ring = stops.length
       ? `conic-gradient(from 270deg at 50% 100%, ${stops.join(', ')}, ${wedges[wedges.length - 1].color} 180deg 360deg)`
-      : 'linear-gradient(#2a2a2a, #2a2a2a)';
+      : this.light() ? 'linear-gradient(#D5D8DE, #D5D8DE)' : 'linear-gradient(#2a2a2a, #2a2a2a)';
 
     return {
       wedges,
@@ -1328,9 +1347,20 @@ export class BrandOverviewPageComponent implements OnInit {
     }
   }
 
+  /** Figures already fetched this visit, per brand and month ('' = latest upload), so going back to a month is instant. */
+  private readonly cache = new Map<string, BrandOverview>();
+  private prefetching = '';
+  /** The month being fetched after a click (cards stay as they are; a small "Loading" sign shows instead of dimming). */
+  readonly monthPending = signal('');
+  readonly monthPendingLabel = computed(() => {
+    const key = this.monthPending();
+    return key ? this.data()?.months.find((m) => m.monthKey === key)?.label ?? key : '';
+  });
+
   private async load(brand: string, month: string) {
     const id = ++this.requestId;
     this.error.set('');
+    this.monthPending.set('');
     if (!brand) {
       this.data.set(null);
       this.loading.set(false);
@@ -1342,14 +1372,29 @@ export class BrandOverviewPageComponent implements OnInit {
       this.loadedMonth.set('');
       this.latestPeriod.set('');
     }
-    this.loading.set(true);
+    const cached = this.cache.get(`${brand}\u0000${month}`);
+    if (cached) {
+      // seen before: swap at once, no loading state at all
+      if (!this.data()) this.playIntro();
+      this.data.set(cached);
+      this.loadedMonth.set(month);
+      if (!month) this.latestPeriod.set(this.latestPeriodOf(cached));
+      this.loading.set(false);
+      return;
+    }
+    // A month change with figures already on screen keeps them fully visible; only a first load dims the cards.
+    const switching = !!this.data();
+    if (switching) this.monthPending.set(month);
+    else this.loading.set(true);
     try {
       const result = await this.api.brandOverview(brand, month);
+      this.cache.set(`${brand}\u0000${month}`, result);
       if (id === this.requestId) {
         if (!this.data()) this.playIntro(); // a brand's first figures: play the entrance (not on a month change)
         this.data.set(result);
         this.loadedMonth.set(month);
         if (!month) this.latestPeriod.set(this.latestPeriodOf(result));
+        void this.prefetch(brand);
       }
     } catch (error) {
       if (id === this.requestId) {
@@ -1357,7 +1402,37 @@ export class BrandOverviewPageComponent implements OnInit {
         this.selectedMonth.set(this.loadedMonth()); // the dropdown goes back to what is still on screen
       }
     } finally {
-      if (id === this.requestId) this.loading.set(false);
+      if (id === this.requestId) {
+        this.loading.set(false);
+        this.monthPending.set('');
+      }
+    }
+  }
+
+  /**
+   * Fetches the months on the chart in the background, nearest to the one on screen first, one at a time, so a
+   * click on a bar or a month usually shows its figures instantly. Stops when the brand changes.
+   */
+  private async prefetch(brand: string) {
+    if (this.prefetching === brand) return;
+    this.prefetching = brand;
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 600)); // let the page settle first
+      const months = this.data()?.months ?? [];
+      const here = Math.max(0, months.findIndex((m) => m.monthKey === this.loadedMonth()));
+      const keys = months.map((m, i) => ({ key: m.monthKey, d: Math.abs(i - (this.loadedMonth() ? here : months.length - 1)) }))
+        .sort((a, b) => a.d - b.d).slice(0, 13).map((m) => m.key);
+      for (const key of keys) {
+        if (this.brand() !== brand) return;
+        if (this.cache.has(`${brand}\u0000${key}`)) continue;
+        try {
+          this.cache.set(`${brand}\u0000${key}`, await this.api.brandOverview(brand, key));
+        } catch {
+          return; // a failing server: stop quietly, clicks still fetch on demand
+        }
+      }
+    } finally {
+      if (this.prefetching === brand) this.prefetching = '';
     }
   }
 
@@ -1506,9 +1581,10 @@ export class BrandOverviewPageComponent implements OnInit {
   /** Days of stock at the last 30 days' pace: 60+ healthy, 15 to 60 reorder now, under 15 reorder urgently. */
   private cover(stock: number, sold30: number) {
     const days = sold30 > 0 ? stock / (sold30 / 30) : Infinity;
-    if (days >= 60) return { days, label: 'Healthy', color: '#009E73' };
-    if (days >= 15) return { days, label: 'Reorder now', color: '#F0E442' };
-    return { days, label: 'Reorder urgently', color: '#E69F00' };
+    const light = this.light();
+    if (days >= 60) return { days, label: 'Healthy', color: light ? '#108A5E' : '#009E73' };
+    if (days >= 15) return { days, label: 'Reorder now', color: light ? '#C79300' : '#F0E442' };
+    return { days, label: 'Reorder urgently', color: light ? '#D2560A' : '#E69F00' };
   }
 
   readonly topTabs = computed(() => {

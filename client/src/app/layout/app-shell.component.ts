@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { UiStateService } from '../core/ui-state.service';
+import { PageKey } from '../core/models';
 import { BrandNotesComponent } from '../shared/brand-notes.component';
 
 @Component({
@@ -29,17 +30,31 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
         </div>
       </div>
       <ul class="sidebar-nav">
-        <li><a routerLink="/overview" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/></svg></span><span class="sidebar-label">Overview</span></a></li>
-        <li><a routerLink="/sales-performance" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M4 20h14"/></svg></span><span class="sidebar-label">Sales</span></a></li>
-        <li><a routerLink="/inventory" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/><path d="M16 5.25l-8 4.5"/></svg></span><span class="sidebar-label">Stock</span></a></li>
-        <li><a routerLink="/campaign-analysis" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a3 3 0 0 1 0 6"/><path d="M10 8v11a1 1 0 0 1 -1 1h-1a1 1 0 0 1 -1 -1v-5"/><path d="M12 8h0l4.524 -3.77a.9 .9 0 0 1 1.476 .692v12.156a.9 .9 0 0 1 -1.476 .692l-4.524 -3.77h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h8"/></svg></span><span class="sidebar-label">Advertising</span></a></li>
-        <li><a routerLink="/monthly-comparison" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.795 21h-6.795a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4"/><path d="M18 14v4h4"/><path d="M18 18m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M15 3v4"/><path d="M7 3v4"/><path d="M3 11h16"/></svg></span><span class="sidebar-label">Trends</span></a></li>
+        @if (auth.sees('overview')) {
+          <li><a routerLink="/overview" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/></svg></span><span class="sidebar-label">Overview</span></a></li>
+        }
+        @if (auth.sees('sales')) {
+          <li><a routerLink="/sales-performance" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M4 20h14"/></svg></span><span class="sidebar-label">Sales</span></a></li>
+        }
+        @if (auth.sees('stock')) {
+          <li><a routerLink="/inventory" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/><path d="M16 5.25l-8 4.5"/></svg></span><span class="sidebar-label">Stock</span></a></li>
+        }
+        @if (auth.sees('ads')) {
+          <li><a routerLink="/campaign-analysis" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a3 3 0 0 1 0 6"/><path d="M10 8v11a1 1 0 0 1 -1 1h-1a1 1 0 0 1 -1 -1v-5"/><path d="M12 8h0l4.524 -3.77a.9 .9 0 0 1 1.476 .692v12.156a.9 .9 0 0 1 -1.476 .692l-4.524 -3.77h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h8"/></svg></span><span class="sidebar-label">Advertising</span></a></li>
+        }
+        @if (auth.sees('trends')) {
+          <li><a routerLink="/monthly-comparison" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.795 21h-6.795a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4"/><path d="M18 14v4h4"/><path d="M18 18m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M15 3v4"/><path d="M7 3v4"/><path d="M3 11h16"/></svg></span><span class="sidebar-label">Trends</span></a></li>
+        }
         
-        @if (auth.can('profit')) {
+        @if (auth.can('profit') && auth.sees('profit')) {
           <li><a routerLink="/profit" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6 -6l4 4l8 -8"/><path d="M14 7l7 0l0 7"/></svg></span><span class="sidebar-label">Profit</span></a></li>
         }
-        <li><a routerLink="/reports" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 9l1 0"/><path d="M9 13l6 0"/><path d="M9 17l6 0"/></svg></span><span class="sidebar-label">Reports</span></a></li>
-        <li><a routerLink="/strategy" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></svg></span><span class="sidebar-label">Strategy</span></a></li>
+        @if (auth.sees('reports')) {
+          <li><a routerLink="/reports" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 9l1 0"/><path d="M9 13l6 0"/><path d="M9 17l6 0"/></svg></span><span class="sidebar-label">Reports</span></a></li>
+        }
+        @if (auth.sees('strategy')) {
+          <li><a routerLink="/strategy" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></svg></span><span class="sidebar-label">Strategy</span></a></li>
+        }
         <li><a routerLink="/profile" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/></svg></span><span class="sidebar-label">Profile</span></a></li>
         @if (auth.can('upload') || auth.can('manageUsers')) {
           <li class="sidebar-section-label" aria-hidden="true">Admin</li>
@@ -77,12 +92,12 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
       <header class="present-bar" aria-label="Presentation">
         <span class="present-brand">{{ ui.focusedBrand() }}</span>
         <nav class="present-tabs" aria-label="Pages">
-          <a routerLink="/overview" routerLinkActive="active">Overview</a>
-          <a routerLink="/sales-performance" routerLinkActive="active">Sales</a>
-          <a routerLink="/inventory" routerLinkActive="active">Stock</a>
-          <a routerLink="/campaign-analysis" routerLinkActive="active">Advertising</a>
-          <a routerLink="/monthly-comparison" routerLinkActive="active">Trends</a>
-          <a routerLink="/strategy" routerLinkActive="active">Strategy</a>
+          @if (auth.sees('overview')) { <a routerLink="/overview" routerLinkActive="active">Overview</a> }
+          @if (auth.sees('sales')) { <a routerLink="/sales-performance" routerLinkActive="active">Sales</a> }
+          @if (auth.sees('stock')) { <a routerLink="/inventory" routerLinkActive="active">Stock</a> }
+          @if (auth.sees('ads')) { <a routerLink="/campaign-analysis" routerLinkActive="active">Advertising</a> }
+          @if (auth.sees('trends')) { <a routerLink="/monthly-comparison" routerLinkActive="active">Trends</a> }
+          @if (auth.sees('strategy')) { <a routerLink="/strategy" routerLinkActive="active">Strategy</a> }
         </nav>
         <button type="button" class="present-exit" (click)="ui.stopPresenting()" title="Exit presentation (Esc)">Exit</button>
       </header>
@@ -94,6 +109,12 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
           <h2>No brand assigned</h2>
           <p class="muted">Your account has no brands yet. Ask an admin to tick a brand for you on the Users page.</p>
           <a routerLink="/profile" class="secondary-btn">Profile</a>
+        </section>
+      } @else if (hiddenTab(); as tab) {
+        <section class="overview-empty no-brand">
+          <h2>{{ tab }} isn't available for {{ ui.focusedBrand() }}</h2>
+          <p class="muted">Your account doesn't include this tab for this brand. Pick another tab or brand, or ask an admin.</p>
+          @if (firstVisible(); as first) { <a [routerLink]="first.url" class="secondary-btn">Go to {{ first.label }}</a> }
         </section>
       } @else {
         <router-outlet />
@@ -108,10 +129,34 @@ export class AppShellComponent implements OnInit {
   readonly auth = inject(AuthService);
   readonly api = inject(ApiService);
   readonly ui = inject(UiStateService);
-  /** Pro + Dark: the sidebar is a 64px icon rail (12px from the edge) that opens as a drawer on hover. */
-  readonly rail = computed(() => this.ui.look() === 'pro' && this.ui.theme() === 'dark');
+  /** Pro look (dark and, since Dec 2026, light): the sidebar is a 64px icon rail (12px from the edge) that opens as a drawer on hover. */
+  readonly rail = computed(() => this.ui.look() === 'pro');
   readonly brands = signal<string[]>([]);
   readonly leaderActive = signal(false);
+  /** The current URL path, kept up to date on every navigation (for the per-brand tab check). */
+  readonly currentUrl = signal(this.router.url);
+
+  /** Tab key and name for each brand route (Users page: per-person, per-brand tabs). */
+  private static readonly TAB_ROUTES: { url: string; key: PageKey; label: string }[] = [
+    { url: '/overview', key: 'overview', label: 'Overview' },
+    { url: '/sales-performance', key: 'sales', label: 'Sales' },
+    { url: '/inventory', key: 'stock', label: 'Stock' },
+    { url: '/campaign-analysis', key: 'ads', label: 'Advertising' },
+    { url: '/monthly-comparison', key: 'trends', label: 'Trends' },
+    { url: '/profit', key: 'profit', label: 'Profit' },
+    { url: '/reports', key: 'reports', label: 'Reports' },
+    { url: '/strategy', key: 'strategy', label: 'Strategy' },
+  ];
+
+  /** Name of the tab on screen when the person may not see it for the selected brand, else ''. */
+  readonly hiddenTab = computed(() => {
+    const path = this.currentUrl().split(/[?#]/)[0];
+    const tab = AppShellComponent.TAB_ROUTES.find((t) => path === t.url || path.startsWith(t.url + '/'));
+    return tab && this.auth.user() && !this.auth.sees(tab.key) ? tab.label : '';
+  });
+
+  /** The first tab the person can open for the selected brand. */
+  readonly firstVisible = computed(() => AppShellComponent.TAB_ROUTES.find((t) => this.auth.sees(t.key) && (t.key !== 'profit' || this.auth.can('profit'))) || null);
 
   /** Brands this account may pick. All brands for admin/moderator (brands is null). */
   readonly visibleBrands = computed(() => {
@@ -164,7 +209,10 @@ export class AppShellComponent implements OnInit {
     await this.loadBrands();
     this.enforceBrand();
     this.router.events.subscribe((event) => {
-      if (event instanceof NavigationEnd) void this.refreshAccess();
+      if (event instanceof NavigationEnd) {
+        this.currentUrl.set(event.urlAfterRedirects);
+        void this.refreshAccess();
+      }
     });
   }
 

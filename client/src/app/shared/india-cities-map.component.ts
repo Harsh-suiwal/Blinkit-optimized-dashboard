@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { FEEDER_CITY_MAP } from '../core/feeder-map';
 import { money } from '../core/formatters';
 import { CAPITALS, CITY_GEO, FEEDER_GEO, INDIA_MAP_H, INDIA_MAP_W, INDIA_STATES } from '../core/india-map';
+import { UiStateService } from '../core/ui-state.service';
 
 /** One city with sales, as the overview API sends it (sales.cities, or sales.topCities on older servers). */
 export interface MapCity { city: string; revenue: number }
@@ -13,6 +14,9 @@ interface StateSales { total: number; cities: number; top: PlacedCity }
 /** Sequential ramp on the dark card: dim navy to the sky blue of the selected Revenue bar. */
 const RAMP: [number, number, number][] = [[39, 56, 77], [52, 92, 132], [72, 135, 190], [110, 184, 236], [168, 221, 255]];
 const NO_SALES = '#2B2C30';
+/** Pro + Light: pale sky to deep blue on the white card; states without sales stay light grey. */
+const RAMP_LIGHT: [number, number, number][] = [[214, 233, 248], [160, 204, 240], [93, 165, 226], [44, 124, 200], [20, 84, 156]];
+const NO_SALES_LIGHT = '#E8EAEE';
 /** The popup sits in the map's top-left corner; the dotted line ends at its bottom edge, at this point. */
 const TIP_X = 34;
 const TIP_Y = 110;
@@ -137,18 +141,44 @@ const TINY = ['Delhi', 'Chandigarh', 'Goa'];
       pointer-events: none; transition: opacity 0.3s, stroke 0.2s; }
     .cm-fd.on { stroke: #ffffff; stroke-width: 2; }
     .cm-fd.dim { opacity: 0.35; }
-    .cm-spoke { fill: none; stroke: #f0e442; stroke-width: 1.3; stroke-dasharray: 2 4; stroke-linecap: round; vector-effect: non-scaling-stroke; animation: cm-in 0.45s ease both; }
-    .cm-served { fill: #fff; stroke: #f0e442; stroke-width: 1.4; animation: cm-in 0.45s ease both; }
     .cm-lead { fill: none; stroke: #d6d6d9; stroke-width: 1.4; stroke-dasharray: 1.5 4.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
     .cm-lmask { fill: none; stroke: #ffffff; stroke-width: 8; stroke-linecap: round; stroke-dasharray: 1 1; }
-    .cm-lmask.a { animation: cm-draw-a 0.45s cubic-bezier(0.3, 0.7, 0.3, 1) both; }
-    .cm-lmask.b { animation: cm-draw-b 0.45s cubic-bezier(0.3, 0.7, 0.3, 1) both; }
-    .cm-pin.a { animation: cm-in 0.25s ease both; }
-    .cm-pin.b { animation: cm-in2 0.25s ease both; }
     .cm-pin .r { fill: #111113; stroke: #ffffff; stroke-width: 2.4; }
     .cm-pin .g { fill: rgba(168, 221, 255, 0.18); }
     .cm-pin.f .r { stroke: #f0e442; }
     .cm-pin.f .g { fill: rgba(240, 228, 66, 0.18); }
+  `,
+    // third sheet: Pro + Light colours (Dec 2026), the same map on a white card
+    `
+    :host-context(html[data-theme="light"]) .cm-title { color: #111113; }
+    :host-context(html[data-theme="light"]) .cm-title a:hover { color: #1c6fbf; }
+    :host-context(html[data-theme="light"]) .cm-title a:focus-visible { outline-color: #1c6fbf; }
+    :host-context(html[data-theme="light"]) .cm-count { color: #55595f; }
+    :host-context(html[data-theme="light"]) .cm-count b { color: #111113; }
+    :host-context(html[data-theme="light"]) .cm-st { stroke: #ffffff; }
+    :host-context(html[data-theme="light"]) .cm-st.on { stroke: #111113; }
+    :host-context(html[data-theme="light"]) :is(.cm-st.hov, .cm-st:focus-visible) { stroke: rgba(17, 17, 19, 0.5); }
+    :host-context(html[data-theme="light"]) .cm-fd { stroke: #4d4300; stroke-width: 1.4; }
+    :host-context(html[data-theme="light"]) .cm-fd.on { stroke: #111113; stroke-width: 2; }
+    :host-context(html[data-theme="light"]) .cm-spoke { stroke: #7a6a00; stroke-width: 1.4; }
+    :host-context(html[data-theme="light"]) .cm-served { stroke: #7a6a00; }
+    :host-context(html[data-theme="light"]) .cm-lead { stroke: #2b2e33; }
+    :host-context(html[data-theme="light"]) .cm-pin .r { fill: #ffffff; stroke: #111113; }
+    :host-context(html[data-theme="light"]) .cm-pin .g { fill: rgba(28, 111, 191, 0.18); }
+    :host-context(html[data-theme="light"]) .cm-pin.f .r { stroke: #7a6a00; }
+    :host-context(html[data-theme="light"]) .cm-pin.f .g { fill: rgba(240, 228, 66, 0.35); }
+    :host-context(html[data-theme="light"]) :is(.cm-tip, .cm-list) { background: rgba(255, 255, 255, 0.88); border-color: #e1e4e8; box-shadow: 0 10px 28px rgba(16, 24, 40, 0.14); }
+    :host-context(html[data-theme="light"]) .cm-list h3 { color: #55595f; }
+    :host-context(html[data-theme="light"]) .cm-list li:hover { background: rgba(17, 17, 19, 0.045); }
+    :host-context(html[data-theme="light"]) .rk { color: #62666d; }
+    :host-context(html[data-theme="light"]) :is(.nm, .cm-tv b) { color: #111113; }
+    :host-context(html[data-theme="light"]) :is(.am, .cm-tv .v) { color: #1c6fbf; }
+    :host-context(html[data-theme="light"]) .cm-tip.f .v { color: #6b5d00; }
+    :host-context(html[data-theme="light"]) .br { background: #e3e6ea; }
+    :host-context(html[data-theme="light"]) .br i { background: linear-gradient(90deg, #5db4f2, #1c6fbf); }
+    :host-context(html[data-theme="light"]) :is(.cm-tv .s, .cm-key) { color: #55595f; }
+    :host-context(html[data-theme="light"]) .kf i { box-shadow: 0 0 0 1.2px #4d4300; }
+    :host-context(html[data-theme="light"]) .cm-wait .cm-st.sold { fill: #e8eaee !important; }
   `,
     // second sheet: popup, legend, entrance and motion (two sheets keep each under the 4 kB style budget)
     `
@@ -182,6 +212,13 @@ const TINY = ['Delhi', 'Chandigarh', 'Goa'];
     .cm-wait .cm-st.sold { fill: #2b2c30 !important; }
     .cm-feeders, .cm-caps, .cm-key { transition: opacity 0.4s ease 0.7s; }
     .cm-wait :is(.cm-feeders, .cm-caps, .cm-key) { opacity: 0; transition: none; }
+    /* rules that use these keyframes must sit in this same sheet: Angular renames keyframes per sheet */
+    .cm-spoke { fill: none; stroke: #f0e442; stroke-width: 1.3; stroke-dasharray: 2 4; stroke-linecap: round; vector-effect: non-scaling-stroke; animation: cm-in 0.45s ease both; }
+    .cm-served { fill: #fff; stroke: #f0e442; stroke-width: 1.4; animation: cm-in 0.45s ease both; }
+    .cm-lmask.a { animation: cm-draw-a 0.45s cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+    .cm-lmask.b { animation: cm-draw-b 0.45s cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+    .cm-pin.a { animation: cm-in 0.25s ease both; }
+    .cm-pin.b { animation: cm-in2 0.25s ease both; }
     @keyframes cm-in { from { opacity: 0; } to { opacity: 1; } }
     @keyframes cm-draw-a { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
     @keyframes cm-draw-b { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
@@ -222,6 +259,7 @@ export class IndiaCitiesMapComponent {
   private ab: 'a' | 'b' = 'a';
   private lastTarget = '';
   private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly ui = inject(UiStateService);
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -272,6 +310,7 @@ export class IndiaCitiesMapComponent {
 
   readonly states = computed(() => {
     const by = this.byState();
+    const light = this.ui.theme() !== 'dark';
     const max = Math.max(1, ...Array.from(by.values(), (s) => s.total));
     const ranked = Array.from(by.entries()).sort((a, b) => b[1].total - a[1].total).map(([n]) => n);
     const t = this.target();
@@ -284,7 +323,7 @@ export class IndiaCitiesMapComponent {
       return {
         n: st.n,
         d: st.d,
-        fill: s ? ramp(Math.sqrt(s.total / max)) : NO_SALES,
+        fill: s ? ramp(Math.sqrt(s.total / max), light ? RAMP_LIGHT : RAMP) : light ? NO_SALES_LIGHT : NO_SALES,
         delay: this.go() && s && !t ? ranked.indexOf(st.n) * 45 + 'ms' : '0ms',
         cls: 'cm-st' + (s ? ' sold' : '') + (t === st.n ? ' on' : '') + (t && s && !lit ? ' dim' : '') + (sel && raw === st.n && sel !== st.n ? ' hov' : '') + (this.peek() === st.n ? ' on' : ''),
         label: st.n + (s ? ': ' + money(s.total, 0) + ', top city ' + s.top.city : ': no sales'),
@@ -398,10 +437,10 @@ export class IndiaCitiesMapComponent {
   }
 }
 
-function ramp(t: number): string {
-  const x = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
-  const i = Math.min(RAMP.length - 2, Math.floor(x));
+function ramp(t: number, stops: [number, number, number][] = RAMP): string {
+  const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(x));
   const f = x - i;
-  const c = RAMP[i].map((v, k) => Math.round(v + (RAMP[i + 1][k] - v) * f));
+  const c = stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * f));
   return `rgb(${c.join(',')})`;
 }

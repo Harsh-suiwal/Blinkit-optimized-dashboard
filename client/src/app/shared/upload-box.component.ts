@@ -334,3 +334,4 @@ export class UploadBoxComponent implements OnDestroy {
     this.abort = undefined;
   }
 }
+

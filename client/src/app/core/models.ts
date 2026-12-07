@@ -1,5 +1,11 @@
 export type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers';
 
+/** Brand tabs that can be hidden per person, per brand (Users page; server config/pages.js). */
+export type PageKey = 'overview' | 'sales' | 'stock' | 'ads' | 'trends' | 'profit' | 'reports' | 'strategy';
+export const PAGE_KEYS: PageKey[] = ['overview', 'sales', 'stock', 'ads', 'trends', 'profit', 'reports', 'strategy'];
+/** { brand: [tabs] }; a brand that is not listed shows every tab. */
+export type BrandPages = Record<string, PageKey[]>;
+
 export interface Perms {
   allBrands: boolean;
   profit: boolean;
@@ -18,6 +24,7 @@ export interface User {
   name?: string;
   brands: string[] | null;
   perms: Perms;
+  pages?: BrandPages;
 }
 
 /** One row of GET /api/users. */
@@ -28,6 +35,7 @@ export interface AdminUser {
   name: string;
   brands: string[];
   active: boolean;
+  pages?: BrandPages;
 }
 
 export interface RoleOption {

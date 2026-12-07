@@ -23,6 +23,7 @@ import {
   SalesSummary,
   User,
   AdminUser,
+  BrandPages,
   UsersResponse,
   BrandOverview,
   StrategyInputs,
@@ -68,11 +69,11 @@ export class ApiService {
     return this.get<UsersResponse>('/api/users');
   }
 
-  createUser(body: { email: string; password: string; name: string; role: string; brands: string[]; active: boolean }) {
+  createUser(body: { email: string; password: string; name: string; role: string; brands: string[]; active: boolean; pages?: BrandPages }) {
     return this.post<{ user: AdminUser }>('/api/users', body);
   }
 
-  updateUser(id: string, body: { name?: string; role?: string; brands?: string[]; active?: boolean }) {
+  updateUser(id: string, body: { name?: string; role?: string; brands?: string[]; active?: boolean; pages?: BrandPages }) {
     return this.patch<{ user: AdminUser }>(`/api/users/${encodeURIComponent(id)}`, body);
   }
 

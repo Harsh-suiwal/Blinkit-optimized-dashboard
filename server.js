@@ -81,7 +81,7 @@ const brandRegistry = require('./store/brandRegistry');
 const { captureUndo, listUndo, undoUpload, clearUndo, UNDO_KINDS } = require('./store/uploadUndo');
 const KvSessionStore = require('./store/sessionStore');
 const { requireAuth } = require('./middleware/auth');
-const { loadAccount, brandGuard, requirePerm, canSeeBrand } = require('./middleware/access');
+const { loadAccount, brandGuard, pageGuard, requirePerm, canSeeBrand } = require('./middleware/access');
 const { createUsersRouter } = require('./routes/users');
 const { createStrategyRouter } = require('./routes/strategy');
 const { createBrandNotesRouter } = require('./routes/brandNotes');
@@ -208,6 +208,7 @@ app.use((req, res, next) => {
 // rules (middleware/access.js), then the route's own permission (requirePerm). Users API: admin only.
 app.use(loadAccount);
 app.use(brandGuard);
+app.use(pageGuard); // per-brand tabs set on the Users page (config/pages.js)
 // Product photos follow their product: after any successful delete or upload undo, photos whose product no longer
 // appears in any stored report of its brand are removed (routes/productPhotos.js prunePhotos). Runs in the background.
 app.use((req, res, next) => {

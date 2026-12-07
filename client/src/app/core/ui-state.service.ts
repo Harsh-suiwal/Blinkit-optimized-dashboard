@@ -9,10 +9,17 @@ const BRAND_FILTER_KEY = 'blinkitBrandFilter';
 const FEEDER_FILTER_KEY = 'blinkitFeederFilter';
 const LOOK_KEY = 'blinkitLook';
 
+/** Profile > Appearance > Theme. */
+export type ThemeChoice = 'light' | 'dark' | 'system';
+
 @Injectable({ providedIn: 'root' })
 export class UiStateService {
   private readonly document = inject(DOCUMENT);
-  readonly theme = signal(this.read(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  private readonly darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  /** What the person picked on the Profile page: 'system' follows the computer (also when nothing was saved yet). */
+  readonly themeChoice = signal<ThemeChoice>(this.readChoice());
+  /** The theme in use now, always 'light' or 'dark'. */
+  readonly theme = signal(this.resolve(this.themeChoice()));
   /** 'pro' (flat, the default) or 'glass' (the original design). Sets <html data-look>; see the Pro look block in style.css. */
   readonly look = signal<'pro' | 'glass'>(this.read(LOOK_KEY) === 'glass' ? 'glass' : 'pro');
   readonly sidebarWidth = signal(Number(this.read(SIDEBAR_WIDTH_KEY)) || 220);
@@ -33,19 +40,34 @@ export class UiStateService {
     this.applySidebarWidth(this.sidebarWidth());
     // Esc in fullscreen is taken by the browser: leaving fullscreen ends the presentation too.
     this.document.addEventListener('fullscreenchange', () => this.onFullscreenChange());
+    // Match computer: follow the system setting live while it is chosen.
+    this.darkQuery.addEventListener?.('change', () => {
+      if (this.themeChoice() !== 'system') return;
+      this.theme.set(this.resolve('system'));
+      this.applyTheme(this.theme());
+    });
   }
 
   toggleTheme() {
-    const next = this.theme() === 'dark' ? 'light' : 'dark';
-    this.theme.set(next);
-    localStorage.setItem(THEME_KEY, next);
-    this.applyTheme(next);
+    this.setTheme(this.theme() === 'dark' ? 'light' : 'dark');
   }
 
-  setTheme(theme: 'light' | 'dark') {
+  setTheme(choice: ThemeChoice) {
+    const theme = this.resolve(choice);
+    this.themeChoice.set(choice);
     this.theme.set(theme);
-    localStorage.setItem(THEME_KEY, theme);
+    localStorage.setItem(THEME_KEY, choice);
     this.applyTheme(theme);
+  }
+
+  private readChoice(): ThemeChoice {
+    const saved = this.read(THEME_KEY);
+    return saved === 'light' || saved === 'dark' ? saved : 'system';
+  }
+
+  private resolve(choice: ThemeChoice): 'light' | 'dark' {
+    if (choice !== 'system') return choice;
+    return this.darkQuery.matches ? 'dark' : 'light';
   }
 
   setLook(look: 'pro' | 'glass') {
