@@ -112,10 +112,10 @@ interface Step { label: string; done: boolean; }
     </ng-template>
 
     @if (variant() === 'full') {
-      <div class="ub ub-full" aria-live="polite">
+      <div class="ub ub-full" aria-live="polite" [attr.data-phase]="phase()">
         <div class="ub-drop" [class.ub-over]="dragOver()" (dragover)="onDragOver($event)" (dragleave)="dragOver.set(false)" (drop)="onDrop($event)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-          <span><b>Drag the report here</b> or</span>
+          <span><b>{{ dropText() }}</b> or</span>
           <label class="upload-btn" [class.disabled]="locked()" [title]="tooltip()">{{ buttonText() }}<input #fileInput type="file" [accept]="accept()" hidden [disabled]="locked()" (change)="onPicked($event)"></label>
           <span class="ub-small">{{ hint() || defaultHint() }}</span>
         </div>
@@ -146,6 +146,8 @@ export class UploadBoxComponent implements OnDestroy {
   readonly variant = input<'full' | 'compact'>('compact');
   /** Small line under the button in the full variant; defaults to the accepted types and size. */
   readonly hint = input('');
+  /** Bold line in the full variant's drop area. */
+  readonly dropText = input('Drag the report here');
   readonly tooltip = input('');
   readonly disabled = input(false);
   /** The page's upload: calls ApiService with ctx.options, refreshes the page, returns the result sentence. */
@@ -334,4 +336,3 @@ export class UploadBoxComponent implements OnDestroy {
     this.abort = undefined;
   }
 }
-
