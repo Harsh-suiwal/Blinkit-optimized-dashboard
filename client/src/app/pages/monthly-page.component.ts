@@ -1,4 +1,5 @@
-﻿import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+﻿import { NgClass } from '@angular/common';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { money, number } from '../core/formatters';
@@ -26,10 +27,11 @@ const METRICS: { key: Metric; label: string }[] = [
   { key: 'avgOrderValue', label: 'Avg order value' },
 ];
 
-/** Month-on-month sales for the brand picked in the sidebar (or all brands combined). */
+/** Month-on-month sales for the brand picked in the sidebar (or all brands combined).
+ *  Look (Dec 2026): one card per month, Overview-style bars, tables with sticky header and first column. Styles: "Trends tab (Dec 2026)" block in public/style.css, prefix tt-. */
 @Component({
   selector: 'app-monthly-page',
-  imports: [UploadBoxComponent],
+  imports: [NgClass, UploadBoxComponent],
   template: `
     <header class="topbar">
       <div class="topbar-left"><div><h1>Trends</h1><span class="muted">{{ brand() || 'All brands combined' }}</span></div></div>
@@ -48,113 +50,141 @@ const METRICS: { key: Metric; label: string }[] = [
         @if (!isAdmin()) { <p class="muted">Ask an admin to upload the monthly reports.</p> }
       </section>
     } @else if (months().length) {
-      <section class="controls month-controls">
-        <div class="month-chips" role="group" aria-label="Months to compare">
-          @for (m of months(); track m.monthKey) {
-            <button type="button" class="month-chip" [class.active]="isSelected(m.monthKey)" [attr.aria-pressed]="isSelected(m.monthKey)" (click)="toggleMonth(m.monthKey)">{{ shortMonth(m.monthKey) }}</button>
-          }
-        </div>
-        <div class="sheet-tabs" role="tablist" aria-label="Measure">
-          @for (option of metricOptions; track option.key) {
-            <button type="button" role="tab" class="sheet-tab" [class.active]="metric() === option.key" [attr.aria-selected]="metric() === option.key" (click)="metric.set(option.key)">{{ option.label }}</button>
-          }
-        </div>
-      </section>
-      @if (columns().length === 1) { <p class="muted brand-note">Select another month to compare it with {{ columns()[0].label }}.</p> }
-
-      <section class="cards month-cards">
-        @for (m of columns(); track m.monthKey; let i = $index) {
-          <div class="card month-card">
-            <div class="card-label">{{ m.label }}</div>
-            <div class="card-value">{{ format(m[metric()]) }}</div>
-            @if (i > 0) {
-              <span class="delta" [class.up]="(monthChange(i) ?? 0) > 0" [class.down]="(monthChange(i) ?? 0) < 0">{{ changeText(monthChange(i), false) }} vs {{ shortMonth(columns()[i - 1].monthKey) }}</span>
-            } @else {
-              <span class="delta">Starting month</span>
+      <div class="tt">
+        <section class="tt-card tt-picker">
+          <div class="tt-chips" role="group" aria-label="Months to compare">
+            @for (m of months(); track m.monthKey) {
+              <button type="button" class="tt-chip" [class.on]="isSelected(m.monthKey)" [class.part]="m.partial" [attr.aria-pressed]="isSelected(m.monthKey)" (click)="toggleMonth(m.monthKey)">
+                <span class="tt-box" aria-hidden="true">@if (isSelected(m.monthKey)) {<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>}</span>{{ shortMonth(m.monthKey) }}
+              </button>
             }
-            <dl class="month-card-stats">
-              <div><dt>Revenue</dt><dd>{{ money(m.revenue, 0) }}</dd></div>
-              <div><dt>Unique orders</dt><dd>{{ number(m.orderCount) }}</dd></div>
-              <div><dt>Total units sold</dt><dd>{{ number(m.units) }}</dd></div>
-              <div><dt>Avg order</dt><dd>{{ money(m.avgOrderValue, 0) }}</dd></div>
-            </dl>
-            <p class="muted month-card-range">{{ rangeText(m) }}</p>
           </div>
-        }
-      </section>
+          <div class="tt-seg" role="tablist" aria-label="Measure">
+            @for (option of metricOptions; track option.key) {
+              <button type="button" role="tab" [class.on]="metric() === option.key" [attr.aria-selected]="metric() === option.key" (click)="metric.set(option.key)">{{ option.label }}</button>
+            }
+          </div>
+        </section>
+        @if (columns().length === 1) { <p class="tt-hint">Select another month to compare it with {{ columns()[0].label }}.</p> }
 
-      @if (columns().length) {
-        <section class="overview-section" aria-labelledby="mcChart">
-          <div class="overview-head"><div><h2 id="mcChart">{{ metricLabel() }} by month</h2></div></div>
-          <div class="month-bars" role="img" [attr.aria-label]="chartLabel()">
-            @for (m of columns(); track m.monthKey) {
-              <div class="month-bar" [class.partial]="m.partial">
-                <span class="month-bar-value">{{ format(m[metric()]) }}</span>
-                <span class="month-bar-track"><span class="month-bar-fill" [style.height.%]="barHeight(m[metric()])"></span></span>
-                <span class="month-bar-label">{{ shortMonth(m.monthKey) }}{{ m.partial ? '*' : '' }}</span>
+        <section class="tt-cards">
+          @for (m of columns(); track m.monthKey; let i = $index) {
+            <div class="tt-card tt-month" [class.on]="m.monthKey === litMonth()" [class.part]="m.partial" (mouseenter)="hover.set(m.monthKey)" (mouseleave)="hover.set('')">
+              <div class="tt-mh">
+                <span class="tt-ti" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>
+                <b class="tt-fit">{{ m.label }}</b>
+                <span class="tt-range" [class.part]="m.partial" [attr.title]="rangeText(m)"><i aria-hidden="true"></i>{{ rangeShort(m) }}</span>
               </div>
-            }
-          </div>
-          @if (hasPartial()) { <p class="muted overview-footnote">* Partial month: the uploaded orders don't cover every day of that month, so compare it with care.</p> }
-        </section>
-
-        <section class="table-wrap compare-table">
-          <h3>Cities</h3>
-          <p class="muted">{{ metricLabel() }} in each city. {{ changeCaption() }}</p>
-          <table>
-            <thead><tr>
-              <th (click)="sortCities('name')">City {{ indicator(citySort(), 'name') }}</th>
-              @for (m of columns(); track m.monthKey) { <th (click)="sortCities(m.monthKey)">{{ shortMonth(m.monthKey) }} {{ indicator(citySort(), m.monthKey) }}</th> }
-              @if (columns().length > 1) { <th (click)="sortCities('change')">Change {{ indicator(citySort(), 'change') }}</th> }
-            </tr></thead>
-            <tbody>
-              @for (row of cityRows(); track row.key) {
-                <tr>
-                  <td>{{ row.name }}</td>
-                  @for (m of columns(); track m.monthKey) { <td>{{ format(row.values[m.monthKey]) }}</td> }
-                  @if (columns().length > 1) { <td><span class="delta" [class.up]="row.isNew || (row.change ?? 0) > 0" [class.down]="(row.change ?? 0) < 0">{{ row.isNew ? 'New' : changeText(row.change, true) }}</span></td> }
-                </tr>
-              }
-            </tbody>
-          </table>
-        </section>
-
-        <section class="table-wrap compare-table">
-          <h3>Products</h3>
-          <p class="muted">{{ metricLabel() }} for each product. {{ changeCaption() }}</p>
-          <table>
-            <thead><tr>
-              <th (click)="sortProducts('name')">Product {{ indicator(productSort(), 'name') }}</th>
-              @for (m of columns(); track m.monthKey) { <th (click)="sortProducts(m.monthKey)">{{ shortMonth(m.monthKey) }} {{ indicator(productSort(), m.monthKey) }}</th> }
-              @if (columns().length > 1) { <th (click)="sortProducts('change')">Change {{ indicator(productSort(), 'change') }}</th> }
-            </tr></thead>
-            <tbody>
-              @for (row of productRows(); track row.key) {
-                <tr>
-                  <td>{{ row.name }}@if (row.sub) { <span class="muted"> ({{ row.sub }})</span> }</td>
-                  @for (m of columns(); track m.monthKey) { <td>{{ format(row.values[m.monthKey]) }}</td> }
-                  @if (columns().length > 1) { <td><span class="delta" [class.up]="row.isNew || (row.change ?? 0) > 0" [class.down]="(row.change ?? 0) < 0">{{ row.isNew ? 'New' : changeText(row.change, true) }}</span></td> }
-                </tr>
-              }
-            </tbody>
-          </table>
-        </section>
-      }
-
-      @if (isAdmin()) {
-        <details class="manage-months">
-          <summary>Manage uploaded months</summary>
-          @if (brand()) {
-            <ul>
-              @for (m of months(); track m.monthKey) {
-                <li><span>{{ m.label }}<span class="muted"> {{ rangeText(m) }}, {{ number(m.orderCount) }} unique orders</span></span><button type="button" class="secondary-btn danger-btn" (click)="deleteMonth(m)">Delete</button></li>
-              }
-            </ul>
-          } @else {
-            <p class="muted">Pick a brand in the sidebar to delete one of its months.</p>
+              <div class="tt-value">{{ format(m[metric()]) }}</div>
+              <div class="tt-delta">
+                @if (i > 0) {
+                  <span class="tt-pill" [ngClass]="pillClass(monthChange(i), false)">{{ pillText(monthChange(i), false) }}</span><span class="tt-fit">vs {{ shortMonth(columns()[i - 1].monthKey) }}</span>
+                } @else {
+                  <span class="tt-pill flat">Starting month</span>
+                }
+              </div>
+              <dl class="tt-stats">
+                <div [class.on]="metric() === 'revenue'"><dt>Revenue</dt><dd>{{ money(m.revenue, 0) }}</dd></div>
+                <div [class.on]="metric() === 'orderCount'"><dt>Unique orders</dt><dd>{{ number(m.orderCount) }}</dd></div>
+                <div [class.on]="metric() === 'units'"><dt>Total units sold</dt><dd>{{ number(m.units) }}</dd></div>
+                <div [class.on]="metric() === 'avgOrderValue'"><dt>Avg order</dt><dd>{{ money(m.avgOrderValue, 0) }}</dd></div>
+              </dl>
+            </div>
           }
-        </details>
-      }
+        </section>
+
+        @if (columns().length) {
+          <section class="tt-card tt-chart" aria-labelledby="mcChart">
+            <div class="tt-head"><h2 id="mcChart">{{ metricLabel() }} by month</h2></div>
+            <div class="tt-plot">
+              <div class="tt-y" aria-hidden="true">
+                @for (t of ticks(); track t.value) { <span [style.top.px]="t.top">{{ t.label }}</span> }
+              </div>
+              <div class="tt-area">
+                <div class="tt-bars" role="img" [attr.aria-label]="chartLabel()" [style.gap.px]="barGap()">
+                  @for (t of ticks(); track t.value) { <span class="tt-grid" aria-hidden="true" [style.top.px]="t.top"></span> }
+                  @for (m of columns(); track m.monthKey; let i = $index) {
+                    <div class="tt-col" (mouseenter)="hover.set(m.monthKey)" (mouseleave)="hover.set('')">
+                      <span class="tt-bw">
+                        <span class="tt-bar" [class.sel]="m.monthKey === litMonth()" [class.part]="m.partial" [class.short]="barHeight(m[metric()]) < 22" [class.first]="i === 0" [style.height.%]="barHeight(m[metric()])">
+                          <span class="tt-dash"></span>
+                          <span class="tt-crown"><span class="tt-ct" [class.pos]="crownTone(i) === 'pos'" [class.neg]="crownTone(i) === 'neg'" [style.--em]="crownFit(i)"><span class="tt-cn">{{ crownText(i) }}</span></span></span>
+                          <span class="tt-val">{{ format(m[metric()]) }}</span>
+                        </span>
+                      </span>
+                    </div>
+                  }
+                </div>
+                <div class="tt-x" [style.gap.px]="barGap()">
+                  @for (m of columns(); track m.monthKey) { <span [class.on]="m.monthKey === litMonth()">{{ shortMonth(m.monthKey) }}</span> }
+                </div>
+              </div>
+            </div>
+            @if (hasPartial()) { <p class="tt-foot">Dashed: partial month. The uploaded orders don't cover every day of that month, so compare it with care.</p> }
+          </section>
+
+          <section class="tt-card tt-table">
+            <div class="tt-head"><h2>Cities</h2></div>
+            <p class="tt-cap">{{ metricLabel() }} in each city. {{ changeCaption() }}</p>
+            <div class="tt-tw">
+              <table>
+                <thead><tr>
+                  <th class="tt-nm" [class.on]="isSortedBy(citySort(), 'name')" (click)="sortCities('name')">City <span class="tt-ar">{{ indicator(citySort(), 'name') }}</span></th>
+                  @for (m of columns(); track m.monthKey) { <th [class.on]="isSortedBy(citySort(), m.monthKey)" (click)="sortCities(m.monthKey)">{{ shortMonth(m.monthKey) }} <span class="tt-ar">{{ indicator(citySort(), m.monthKey) }}</span></th> }
+                  @if (columns().length > 1) { <th class="tt-chg" [class.on]="isSortedBy(citySort(), 'change')" (click)="sortCities('change')">Change <span class="tt-ar">{{ indicator(citySort(), 'change') }}</span></th> }
+                </tr></thead>
+                <tbody>
+                  @for (row of cityRows(); track row.key) {
+                    <tr>
+                      <td class="tt-nm"><span class="tt-fit" [attr.title]="row.name">{{ row.name }}</span></td>
+                      @for (m of columns(); track m.monthKey; let last = $last) { <td [class.last]="last">{{ format(row.values[m.monthKey]) }}</td> }
+                      @if (columns().length > 1) { <td><span class="tt-pill" [ngClass]="pillClass(row.change, row.isNew)">{{ pillText(row.change, row.isNew) }}</span></td> }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="tt-card tt-table">
+            <div class="tt-head"><h2>Products</h2></div>
+            <p class="tt-cap">{{ metricLabel() }} for each product. {{ changeCaption() }}</p>
+            <div class="tt-tw">
+              <table>
+                <thead><tr>
+                  <th class="tt-nm" [class.on]="isSortedBy(productSort(), 'name')" (click)="sortProducts('name')">Product <span class="tt-ar">{{ indicator(productSort(), 'name') }}</span></th>
+                  @for (m of columns(); track m.monthKey) { <th [class.on]="isSortedBy(productSort(), m.monthKey)" (click)="sortProducts(m.monthKey)">{{ shortMonth(m.monthKey) }} <span class="tt-ar">{{ indicator(productSort(), m.monthKey) }}</span></th> }
+                  @if (columns().length > 1) { <th class="tt-chg" [class.on]="isSortedBy(productSort(), 'change')" (click)="sortProducts('change')">Change <span class="tt-ar">{{ indicator(productSort(), 'change') }}</span></th> }
+                </tr></thead>
+                <tbody>
+                  @for (row of productRows(); track row.key) {
+                    <tr>
+                      <td class="tt-nm"><span class="tt-fit" [attr.title]="row.name">{{ row.name }}</span>@if (row.sub) { <small class="tt-fit">{{ row.sub }}</small> }</td>
+                      @for (m of columns(); track m.monthKey; let last = $last) { <td [class.last]="last">{{ format(row.values[m.monthKey]) }}</td> }
+                      @if (columns().length > 1) { <td><span class="tt-pill" [ngClass]="pillClass(row.change, row.isNew)">{{ pillText(row.change, row.isNew) }}</span></td> }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+
+        @if (isAdmin()) {
+          <details class="tt-card tt-manage">
+            <summary><span>Manage uploaded months</span><svg class="tt-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+            @if (brand()) {
+              <ul>
+                @for (m of months(); track m.monthKey) {
+                  <li [class.part]="m.partial"><span class="tt-mi"><b>{{ m.label }}</b><small class="tt-fit">{{ rangeText(m) }}, {{ number(m.orderCount) }} unique orders</small></span><button type="button" class="secondary-btn danger-btn" (click)="deleteMonth(m)">Delete</button></li>
+                }
+              </ul>
+            } @else {
+              <p class="tt-cap">Pick a brand in the sidebar to delete one of its months.</p>
+            }
+          </details>
+        }
+      </div>
     }
   `,
 })
@@ -171,6 +201,8 @@ export class MonthlyPageComponent {
   readonly status = signal('');
   readonly statusType = signal<'success' | 'error' | ''>('');
   readonly undoSlot = signal<unknown>(null);
+  /** Month under the pointer (card or bar); the latest selected month is lit when nothing is hovered. */
+  readonly hover = signal('');
   readonly citySort = signal<{ key: SortKey; asc: boolean }>({ key: 'last', asc: false });
   readonly productSort = signal<{ key: SortKey; asc: boolean }>({ key: 'last', asc: false });
   readonly metricOptions = METRICS;
@@ -182,6 +214,33 @@ export class MonthlyPageComponent {
   readonly metricLabel = computed(() => METRICS.find((m) => m.key === this.metric())?.label ?? 'Revenue');
   readonly hasPartial = computed(() => this.columns().some((m) => m.partial));
   readonly chartMax = computed(() => Math.max(0, ...this.columns().map((m) => m[this.metric()])));
+  readonly litMonth = computed(() => {
+    const cols = this.columns();
+    const hovered = this.hover();
+    return cols.some((m) => m.monthKey === hovered) ? hovered : (cols[cols.length - 1]?.monthKey ?? '');
+  });
+  /** A round top value for the y axis, split into 4 steps (1, 2, 2.5 or 5 times a power of ten). */
+  readonly chartTop = computed(() => {
+    const max = this.chartMax();
+    if (max <= 0) return { top: 0, step: 0 };
+    const raw = max / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / mag;
+    const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+    return { top: step * Math.ceil(max / step), step };
+  });
+  /** Y axis labels and dashed grid lines; the plot is 220px tall under a 40px band for the selected bar's pill. */
+  readonly ticks = computed(() => {
+    const { top, step } = this.chartTop();
+    if (!top) return [];
+    const ticks: { value: number; label: string; top: number }[] = [];
+    for (let i = Math.round(top / step); i >= 0; i--) {
+      const v = i * step;
+      ticks.push({ value: v, label: this.shortValue(v), top: 40 + (1 - v / top) * 220 });
+    }
+    return ticks;
+  });
+  readonly barGap = computed(() => { const n = this.columns().length; return n > 8 ? 12 : n > 4 ? 22 : 40; });
   readonly chartLabel = computed(() =>
     this.columns().map((m) => `${m.label}: ${this.format(m[this.metric()])}`).join('; '));
   readonly changeCaption = computed(() => {
@@ -222,8 +281,51 @@ export class MonthlyPageComponent {
   }
 
   barHeight(value: number) {
-    const max = this.chartMax();
-    return max > 0 ? Math.max(2, Math.round((value / max) * 100)) : 0;
+    const top = this.chartTop().top;
+    return top > 0 ? Math.max(4, Math.round((value / top) * 1000) / 10) : 0;
+  }
+
+  /** Text in the selected bar's pill: the change from the month before, or Partial / Start. */
+  crownText(index: number) {
+    const m = this.columns()[index];
+    if (m?.partial) return 'Partial';
+    if (index === 0) return 'Start';
+    const change = this.monthChange(index);
+    return change === null ? '-' : `${Math.abs(change)}%`;
+  }
+
+  crownTone(index: number) {
+    const m = this.columns()[index];
+    if (!m || m.partial || index === 0) return '';
+    const change = this.monthChange(index);
+    return change === null ? '' : change >= 0 ? 'pos' : 'neg';
+  }
+
+  /** Shrinks the pill text so it always fits the bar width (see .tt-ct in style.css). */
+  crownFit(index: number) { return Math.max(2.4, this.crownText(index).length * 0.62).toFixed(2); }
+
+  pillClass(change: number | null, isNew: boolean) {
+    if (isNew) return 'new';
+    if (change === null || change === 0) return 'flat';
+    return change > 0 ? 'up' : 'down';
+  }
+
+  pillText(change: number | null, isNew: boolean) {
+    if (isNew) return 'New';
+    if (change === null) return '-';
+    if (change === 0) return '0%';
+    return `${change > 0 ? '▲' : '▼'} ${Math.abs(change)}%`;
+  }
+
+  isSortedBy(sort: { key: SortKey; asc: boolean }, key: SortKey) {
+    return sort.key === key || (sort.key === 'last' && key === this.lastMonthKey());
+  }
+
+  /** "1-31 Oct" or "Partial · 12-31 Jul" for the chip on each month card. */
+  rangeShort(m: { from: string; to: string; partial: boolean }) {
+    const day = (date: string) => Number(date.split('-')[2]);
+    const month = Number(m.from.split('-')[1]);
+    return `${m.partial ? 'Partial · ' : ''}${day(m.from)}-${day(m.to)} ${SHORT_MONTHS[month - 1]}`;
   }
 
   format(value: number | undefined) {
@@ -251,8 +353,7 @@ export class MonthlyPageComponent {
   }
 
   indicator(sort: { key: SortKey; asc: boolean }, key: SortKey) {
-    const active = sort.key === key || (sort.key === 'last' && key === this.lastMonthKey());
-    return active ? (sort.asc ? '↑' : '↓') : '';
+    return this.isSortedBy(sort, key) ? (sort.asc ? '↑' : '↓') : '';
   }
 
   sortCities(key: SortKey) { this.citySort.set(this.nextSort(this.citySort(), key)); }
@@ -343,6 +444,17 @@ export class MonthlyPageComponent {
     const first = cols.length ? values[cols[0].monthKey] : 0;
     const last = cols.length ? values[cols[cols.length - 1].monthKey] : 0;
     return { key, name, sub, values, change: this.percentChange(first, last), isNew: cols.length > 1 && first === 0 && last > 0 };
+  }
+
+  /** Short axis label: ₹2.5L, 1.2k, ₹40k. */
+  private shortValue(v: number) {
+    const metric = this.metric();
+    const prefix = metric === 'revenue' || metric === 'avgOrderValue' ? '₹' : '';
+    const trim = (x: number) => x.toFixed(1).replace(/\.0$/, '');
+    if (v >= 1e7) return `${prefix}${trim(v / 1e7)}Cr`;
+    if (v >= 1e5) return `${prefix}${trim(v / 1e5)}L`;
+    if (v >= 1e3) return `${prefix}${trim(v / 1e3)}k`;
+    return `${prefix}${Math.round(v)}`;
   }
 
   private percentChange(from: number, to: number): number | null {
