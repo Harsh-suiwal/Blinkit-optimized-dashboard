@@ -1,7 +1,8 @@
 ﻿﻿import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { PAGE_KEYS, PermKey } from '../core/models';
-import { ThemeChoice, UiStateService } from '../core/ui-state.service';
+import { Look, ThemeChoice, UiStateService } from '../core/ui-state.service';
 
 /** Same colours as the Users page avatars. */
 const ROLE_COLORS: Record<string, string> = { admin: '#A8DDFF', moderator: '#C9B6F2', ecom_manager: '#F2C46D', ecom_executive: '#7FD9A6' };
@@ -59,7 +60,7 @@ const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
           </div>
 
           <div class="pf-lbl" id="pfSt">Style</div>
-          <div class="pf-tiles two" role="radiogroup" aria-labelledby="pfSt">
+          <div class="pf-tiles" role="radiogroup" aria-labelledby="pfSt">
             @for (l of looks; track l.key) {
               <button type="button" role="radio" class="pf-tile" [class.on]="ui.look() === l.key" [attr.aria-checked]="ui.look() === l.key" (click)="ui.setLook(l.key)">
                 <span [class]="'pf-mini short pf-m-' + l.key" aria-hidden="true"><i></i><b></b><b></b></span>
@@ -67,7 +68,7 @@ const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
               </button>
             }
           </div>
-          <p class="pf-hint">{{ ui.look() === 'pro' ? 'Flat and quiet, made for client meetings. The reworked pages are built for Pro.' : 'Translucent glass with colour accents: the original design, without the reworked cards.' }}</p>
+          <p class="pf-hint">{{ ui.look() === 'pro' ? 'Flat and quiet, made for client meetings. The reworked pages are built for Pro.' : ui.look() === 'modern' ? 'White rounded cards with the pages in a bar on top. Always light, so Theme is ignored while Modern is on.' : 'Translucent glass with colour accents: the original design, without the reworked cards.' }}</p>
 
           <div class="pf-lbl">Layout</div>
           <div class="pf-row">
@@ -83,7 +84,15 @@ const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
             <div class="pf-sh"><h3 id="pfAc">Account</h3></div>
             <p class="pf-sub">Only an admin can change these, from the Users tab.</p>
             <dl class="pf-facts">
-              <div><dt>Name</dt><dd class="fit-line">{{ name() }}</dd><span></span></div>
+              @if (editingName()) {
+                <div class="pf-edit-row"><dt><label for="pfName">Name</label></dt>
+                  <dd><input id="pfName" class="pf-name-in" maxlength="80" [value]="nameDraft()" (input)="nameDraft.set($any($event.target).value)" (keydown.enter)="saveName()" (keydown.escape)="editingName.set(false)" autocomplete="name">
+                    @if (nameError()) { <small class="pf-name-err" role="alert">{{ nameError() }}</small> }</dd>
+                  <span class="pf-edit-btns"><button type="button" class="pf-ibtn" (click)="editingName.set(false)">Cancel</button><button type="button" class="pf-ibtn pf-save" [disabled]="savingName() || !nameDraft().trim()" (click)="saveName()">{{ savingName() ? 'Saving…' : 'Save' }}</button></span>
+                </div>
+              } @else {
+                <div><dt>Name</dt><dd class="fit-line">{{ name() }}</dd><button type="button" class="pf-ibtn" aria-label="Edit your name" (click)="startName()">Edit</button></div>
+              }
               <div><dt>Email</dt><dd class="fit-line">{{ user()?.email }}</dd><button type="button" class="pf-ibtn" [class.done]="copied()" aria-label="Copy email" (click)="copy()">{{ copied() ? 'Copied' : 'Copy' }}</button></div>
               <div><dt>Role</dt><dd class="fit-line">{{ role() }}</dd><span></span></div>
               <div><dt>Password</dt><dd class="pf-dim">Ask an admin to reset it</dd><span></span></div>
@@ -116,6 +125,35 @@ const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
 })
 export class ProfilePageComponent implements OnDestroy {
   readonly auth = inject(AuthService);
+  private readonly api = inject(ApiService);
+  /** Your own name: editable here (PATCH /api/me); the greeting and top bar use its first word. */
+  readonly editingName = signal(false);
+  readonly nameDraft = signal('');
+  readonly savingName = signal(false);
+  readonly nameError = signal('');
+
+  startName() {
+    this.nameDraft.set(this.user()?.name || '');
+    this.nameError.set('');
+    this.editingName.set(true);
+    setTimeout(() => (document.getElementById('pfName') as HTMLInputElement | null)?.select());
+  }
+
+  async saveName() {
+    const name = this.nameDraft().trim();
+    if (!name || this.savingName()) return;
+    this.savingName.set(true);
+    this.nameError.set('');
+    try {
+      const { user } = await this.api.updateMyName(name);
+      this.auth.user.set(user);
+      this.editingName.set(false);
+    } catch (err) {
+      this.nameError.set(err instanceof Error ? err.message : 'Could not save your name.');
+    } finally {
+      this.savingName.set(false);
+    }
+  }
   readonly ui = inject(UiStateService);
   readonly check = CHECK;
   readonly themes: { key: ThemeChoice; label: string }[] = [
@@ -123,8 +161,9 @@ export class ProfilePageComponent implements OnDestroy {
     { key: 'dark', label: 'Dark' },
     { key: 'system', label: 'Match computer' },
   ];
-  readonly looks: { key: 'pro' | 'glass'; label: string; tag: string }[] = [
-    { key: 'pro', label: 'Pro', tag: 'Recommended' },
+  readonly looks: { key: Look; label: string; tag: string }[] = [
+    { key: 'modern', label: 'Modern', tag: 'Default' },
+    { key: 'pro', label: 'Pro', tag: 'Dark or light' },
     { key: 'glass', label: 'Glass', tag: 'Original' },
   ];
   readonly copied = signal(false);

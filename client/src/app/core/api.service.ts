@@ -60,6 +60,11 @@ export class ApiService {
     return this.get<{ user: User }>('/api/me');
   }
 
+  /** Change your own display name (any signed-in person). */
+  updateMyName(name: string) {
+    return this.patch<{ user: User }>('/api/me', { name });
+  }
+
   logout() {
     return this.post<{ ok: boolean }>('/api/logout', {});
   }

@@ -1,5 +1,5 @@
 /**
- * Auth routes – /api/login, /api/logout, /api/me
+ * Auth routes – /api/login, /api/logout, /api/me (GET; PATCH changes your own name only)
  */
 
 const express = require('express');
@@ -97,6 +97,28 @@ router.get('/me', async (req, res) => {
     res.json({ user: publicAccount(account) });
   } catch (err) {
     console.error('Account lookup failed:', err.message);
+    res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// PATCH /api/me  — anyone signed in can change their own display name (nothing else: role, brands and access stay admin-only)
+router.patch('/me', async (req, res) => {
+  if (!req.session || !req.session.user) {
+    return res.status(401).json({ error: 'Not logged in.' });
+  }
+  const body = req.body || {};
+  if (Object.keys(body).some((k) => k !== 'name')) return res.status(400).json({ error: 'Only your name can be changed here.' });
+  const checked = accounts.validateUserPatch({ name: body.name }, []);
+  if (checked.error) return res.status(400).json({ error: checked.error });
+  if (!checked.value.name || !checked.value.name.trim()) return res.status(400).json({ error: 'Name cannot be empty.' });
+  try {
+    const account = await resolveAccount(req.session.user.id);
+    if (!account) return res.status(401).json({ error: 'Not logged in.' });
+    await accounts.saveProfile(req.session.user.id, { name: checked.value.name.trim() });
+    const after = await resolveAccount(req.session.user.id);
+    res.json({ user: publicAccount(after) });
+  } catch (err) {
+    console.error('Name change failed:', err.message);
     res.status(500).json({ error: 'Internal server error.' });
   }
 });

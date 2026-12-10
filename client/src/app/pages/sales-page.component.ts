@@ -1,4 +1,4 @@
-﻿import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
+﻿import { Component, ElementRef, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { compareValues, money, periodText } from '../core/formatters';
@@ -18,14 +18,64 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
 
 @Component({
   selector: 'app-sales-page',
+  host: { '[class.md-switching]': 'switching()' },
   imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent, UploadBoxComponent],
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>{{ view() === 'months' ? 'Sales by month' : view() === 'product' ? 'Sales by product' : 'Sales by city' }}</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap">@for (t of [pageTitle()]; track t) { <span class="md-q">{{ t }}</span> }</span> } @else { {{ pageTitle() }} }</h1>@if (!modern()) { <span class="muted">{{ lastUpdated() }}</span> }</div></div>
       <div class="topbar-right">
+        @if (modern() && !noBrandData()) {
+          <!-- Modern: the view switch and every filter as one strip of icons (each icon holds its own dropdown) -->
+          <div class="md-views" role="tablist" #mdViews>
+            <button type="button" role="tab" [class.on]="view() === 'city'" [attr.aria-selected]="view() === 'city'" (click)="setView('city')"><span>City wise</span></button>
+            <button type="button" role="tab" [class.on]="view() === 'product'" [attr.aria-selected]="view() === 'product'" (click)="setView('product')"><span>Product wise</span></button>
+            <button type="button" role="tab" [class.on]="view() === 'months'" [attr.aria-selected]="view() === 'months'" (click)="setView('months')"><span>Month by month</span></button>
+            <!-- the line under the active label: its leading edge moves first, so it stretches, then catches up -->
+            <i class="md-ind" aria-hidden="true" [class.fwd]="indFwd()" [class.ready]="indReady()" [style.left.px]="indL()" [style.right.px]="indR()"></i>
+          </div>
+          @if (view() !== 'months') {
+            <div class="md-fstrip" role="group" aria-label="Filters">
+              @if (view() !== 'months') {
+                <label class="md-fic" [class.set]="!!selectedMonth()" [title]="'Report month: ' + (selectedMonth() ? monthName(selectedMonth()) : latestOptionLabel())">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg>
+                  @if (selectedMonth()) { <span class="md-fval">{{ monthName(selectedMonth()) }}</span> }
+                  <select aria-label="Report month" [value]="selectedMonth()" (change)="selectMonth($event)">
+                    <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
+                    @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+                  </select>
+                </label>
+              }
+              @if (view() === 'city') {
+                <label class="md-fic" [class.set]="!!ui.focusedFeeder()" [title]="'Feeder city: ' + (ui.focusedFeeder() || 'All feeder cities')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7 -6.2 -7 -11a7 7 0 0 1 14 0c0 4.8 -7 11 -7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                  @if (ui.focusedFeeder()) { <span class="md-fval">{{ ui.focusedFeeder() }}</span> }
+                  <select aria-label="Feeder city" [value]="ui.focusedFeeder()" (change)="selectFeeder($event)">
+                    <option value="">All feeder cities</option>
+                    @for (feeder of feederNames; track feeder) { <option [value]="feeder" [selected]="feeder === ui.focusedFeeder()">{{ feeder }}</option> }
+                  </select>
+                </label>
+                @if (ui.focusedFeeder()) {
+                  <label class="md-fic" [class.set]="!!selectedFeederProduct()" [title]="'Product breakdown: ' + (selectedFeederProduct() || 'All products')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9z"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>
+                    @if (selectedFeederProduct()) { <span class="md-fval">{{ selectedFeederProduct() }}</span> }
+                    <select aria-label="Product breakdown" [value]="selectedFeederProduct()" (change)="selectFeederProduct($event)">
+                      <option value="">All products</option>
+                      @for (product of feederProductNames(); track product) { <option [value]="product">{{ product }}</option> }
+                    </select>
+                  </label>
+                }
+              }
+            </div>
+          }
+        }
         @if (canUpload()) { <app-upload-box label="Upload Sales Report" accept=".xlsx" [run]="uploadRun" /> }
+        @if (modern()) {
+          @if (isAdmin()) { <button type="button" class="md-ibtn" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
+          @if (!ui.presenting()) { <button type="button" class="md-blackbtn" (click)="getSheet()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg>Get sheet</button> }
+        } @else {
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="getSheet()">Get Sheet</button> }
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
+        }
       </div>
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
@@ -44,6 +94,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     @if (brandChips().length && !ui.focusedBrand()) {
       <section class="brand-bar"><app-brand-filter [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
     }
+    @if (!modern()) {
     <section class="controls">
       <div class="sheet-tabs" role="tablist">
         <button type="button" role="tab" class="sheet-tab" [class.active]="view() === 'city'" (click)="setView('city')">City wise</button>
@@ -51,7 +102,8 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         <button type="button" role="tab" class="sheet-tab" [class.active]="view() === 'months'" (click)="setView('months')">Month by month</button>
       </div>
     </section>
-    @if (view() !== 'months') {
+    }
+    @if (view() !== 'months' && !modern()) {
     <section class="controls month-controls">
       <label class="filter-label" for="salesMonth">Report month</label>
       <select id="salesMonth" class="styled-select" aria-label="Report month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
@@ -62,6 +114,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     </section>
     }
     @if (view() === 'city') {
+    @if (!modern()) {
     <section class="controls">
       <label class="filter-label" for="feederSelect">Feeder city</label>
       <select id="feederSelect" class="styled-select" [value]="ui.focusedFeeder()" (change)="selectFeeder($event)">
@@ -69,13 +122,16 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         @for (feeder of feederNames; track feeder) { <option [value]="feeder" [selected]="feeder === ui.focusedFeeder()">{{ feeder }}</option> }
       </select>
     </section>
+    }
     @if (ui.focusedFeeder()) {
       <section class="controls feeder-product-filter">
+        @if (!modern()) {
         <label for="feederProductFilter">Product breakdown</label>
         <select id="feederProductFilter" [value]="selectedFeederProduct()" (change)="selectFeederProduct($event)">
           <option value="">All Products</option>
           @for (product of feederProductNames(); track product) { <option [value]="product">{{ product }}</option> }
         </select>
+        }
         <span class="muted">{{ ui.focusedFeeder() }} feeder · {{ feederCities(ui.focusedFeeder()).length }} mapped cities</span>
         @if (!feederOrderMetricsReady()) { <span class="muted">Re-upload the sales report to populate product-level orders and AOV.</span> }
         @else { <span class="muted">* Orders and AOV are counted per product per city.</span> }
@@ -212,6 +268,39 @@ export class SalesPageComponent implements OnInit {
   readonly api = inject(ApiService);
   readonly auth = inject(AuthService);
   readonly ui = inject(UiStateService);
+  /** Modern look: the view switch and filters sit in the header as one strip of icons. */
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  /** Modern view switch: the sliding line under the active label (left / right insets in px inside the strip). */
+  private readonly mdViews = viewChild<ElementRef<HTMLElement>>('mdViews');
+  readonly indL = signal(0);
+  readonly indR = signal(0);
+  readonly indFwd = signal(true);
+  readonly indReady = signal(false);
+  private readonly indEffect = effect(() => {
+    this.view();
+    if (!this.modern() || !this.mdViews()) return;
+    setTimeout(() => this.placeInd());
+  });
+
+  @HostListener('window:resize')
+  placeInd() {
+    const box = this.mdViews()?.nativeElement;
+    const label = box?.querySelector('button.on span') as HTMLElement | null;
+    if (!box || !label) return;
+    const left = label.offsetLeft;
+    const right = box.clientWidth - (left + label.offsetWidth);
+    this.indFwd.set(left >= this.indL());
+    this.indL.set(left);
+    this.indR.set(right);
+    // No slide on the first placement, only when switching
+    if (!this.indReady()) setTimeout(() => this.indReady.set(true), 50);
+  }
+
+  /** "2026-11" -> "Nov 2026" for the month filter's label. */
+  monthName(key: string) {
+    const m = this.monthOptions().find((o) => o.monthKey === key);
+    return m ? m.label.replace(/^(\w{3})\w*/, '$1') : key;
+  }
   readonly rows = signal<CityRow[]>([]);
   readonly feederNames = Object.keys(FEEDER_CITY_MAP);
   readonly feederProductRows = signal<ProductSalesRow[]>([]); // every product row (brand-filtered); used by the product table and the feeder breakdown
@@ -404,7 +493,19 @@ export class SalesPageComponent implements OnInit {
     this.productSortKey.set(key);
   }
   productSortIndicator(key: ProductSortKey) { return this.productSortKey() === key ? (this.productSortAsc() ? '↑' : '↓') : ''; }
-  setView(view: 'city' | 'product' | 'months') { this.view.set(view); }
+  setView(view: 'city' | 'product' | 'months') {
+    if (view === this.view()) return;
+    // Modern: the tables' card shows a short loading preview while the new view comes in
+    if (this.modern()) {
+      clearTimeout(this.switchTimer);
+      this.switching.set(true);
+      this.switchTimer = setTimeout(() => this.switching.set(false), 550);
+    }
+    this.view.set(view);
+  }
+  readonly switching = signal(false);
+  private switchTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly pageTitle = computed(() => (this.view() === 'months' ? 'Sales by month' : this.view() === 'product' ? 'Sales by product' : 'Sales by city'));
   selectMonth(event: Event) { this.selectedMonth.set((event.target as HTMLSelectElement).value); void this.load(); }
   /** The month on screen, e.g. "October 2026". */
   bannerTitle() {

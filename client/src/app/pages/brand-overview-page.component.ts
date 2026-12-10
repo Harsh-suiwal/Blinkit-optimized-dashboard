@@ -68,6 +68,160 @@ interface RevBar {
   selector: 'app-brand-overview-page',
   imports: [RouterLink, NgTemplateOutlet, IndiaCitiesMapComponent],
   template: `
+    @if (modern()) {
+    <!-- Modern look (Dec 2026): the whole Overview on one screen. Greeting, then tiles + chart, Needs attention, Top cities, Products. -->
+    <section class="md-greet">
+      <div class="md-greet-txt">
+        <h1>Hello, {{ firstName() }}!</h1>
+        <p>@if (brand()) {Here's how <b>{{ brand() }}</b> is doing on Blinkit{{ loadedMonth() ? ' in ' + monthLabel(loadedMonth()) : ' this month' }}.} @else {Choose a brand to open its dashboard.}</p>
+      </div>
+      @if (brand() && data()) {
+        <label class="md-cal" title="Month shown">
+          <span class="md-cal-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg></span>
+          <select aria-label="Month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
+            <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
+            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+          </select>
+        </label>
+        <a class="md-black" routerLink="/reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg>Report</a>
+      }
+    </section>
+    @if (error()) { <div class="upload-status error">{{ error() }}</div> }
+    @if (!brand()) {
+      <section class="md-card md-empty">
+        <h2>Pick a brand</h2>
+        @if (brands().length) {
+          <div class="md-chips">@for (name of brands(); track name) { <button type="button" (click)="ui.setBrand(name)">{{ name }}</button> }</div>
+        } @else { <p>No brands yet. Upload a sales, inventory or campaign report first.</p> }
+      </section>
+    } @else if (loading() && !data()) {
+      <p class="md-loading">Loading {{ brand() }}…</p>
+    } @else if (data(); as d) {
+      <section class="md-ov" [class.is-loading]="loading()">
+        <div class="md-card md-rev">
+          <div class="md-tiles">
+            <a class="md-tile md-t1" routerLink="/sales-performance">
+              <span class="md-tile-lbl"><i aria-hidden="true">₹</i>Revenue</span>
+              <span class="md-tile-row"><b>{{ d.sales ? money(d.sales.totalRevenue, 0) : '-' }}</b>@if (revenueNote().tone) {<em>{{ mdPill(revenueNote()) }}</em>}</span>
+            </a>
+            <a class="md-tile md-t2" routerLink="/sales-performance">
+              <span class="md-tile-lbl"><i aria-hidden="true">#</i>Units sold</span>
+              <span class="md-tile-row"><b>{{ d.sales ? num(d.sales.totalUnits) : '-' }}</b>@if (unitsNote().tone) {<em>{{ mdPill(unitsNote()) }}</em>}</span>
+            </a>
+            <a class="md-tile md-t3" routerLink="/campaign-analysis">
+              <span class="md-tile-lbl"><i aria-hidden="true">Ad</i>Ad spend</span>
+              <span class="md-tile-row"><b>{{ d.campaign ? money(d.campaign.adSpend, 0) : '-' }}</b>@if (d.campaign?.roas) {<em>{{ d.campaign?.roas }}x ROAS</em>}</span>
+            </a>
+          </div>
+          <div class="md-chart">
+            <div class="md-head">
+              <h2>Revenue by month</h2>
+              <div class="md-seg" role="group" aria-label="Months shown" [style.--i]="mdRanges.indexOf(mdRange())">
+                <i class="md-seg-ind" aria-hidden="true"></i>
+                @for (r of mdRanges; track r) { <button type="button" [class.on]="mdRange() === r" [attr.aria-pressed]="mdRange() === r" (click)="mdRange.set(r)">{{ r }}</button> }
+              </div>
+            </div>
+            @if (mdChart(); as c) {
+              <div class="md-plot">
+                <div class="md-yaxis" aria-hidden="true">@for (t of c.ticks; track mdRange() + $index) { <span [style.top.%]="t.pos">{{ money(t.value, 0) }}</span> }</div>
+                <div class="md-plot-main">
+                  <div class="md-plot-area" (mouseleave)="mdHover.set(-1)">
+                    <svg viewBox="0 0 640 200" preserveAspectRatio="none" role="img" [attr.aria-label]="c.label">
+                      <defs><linearGradient id="mdfade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8F8BD3" stop-opacity=".28"/><stop offset="1" stop-color="#8F8BD3" stop-opacity="0"/></linearGradient></defs>
+                      <path class="md-grid" d="M0 5H640M0 52.5H640M0 100H640M0 147.5H640M0 195H640"/>
+                      @for (k of [mdRange()]; track k) {
+                        <g class="md-draw">
+                          @if (c.fill) { <path class="md-fill" [attr.d]="c.fill" fill="url(#mdfade)"/> }
+                          @if (c.prev) { <path class="md-l2" [attr.d]="c.prev"/> }
+                          <path class="md-l1" [attr.d]="c.cur"/>
+                        </g>
+                      }
+                      @if (c.hover; as h) { <path class="md-guide" [attr.d]="'M' + h.x + ' ' + h.y + 'V195'"/> }
+                    </svg>
+                    @if (c.hover; as h) {
+                      <span class="md-dot" [style.left.%]="h.xp" [style.top.%]="h.yp"></span>
+                      <div class="md-tip" [class.right]="h.xp < 40" [style.left.%]="h.xp">
+                        <div class="md-tip-m">{{ h.label }}</div>
+                        <div class="md-tip-v"><i></i>{{ money(h.value, 0) }} <small>{{ h.year }}</small></div>
+                        @if (h.prev !== null) { <div class="md-tip-p"><i></i>{{ money(h.prev, 0) }} <small>{{ h.year - 1 }}</small></div> }
+                      </div>
+                    }
+                    <div class="md-hit" [style.grid-template-columns]="'repeat(' + c.points.length + ', 1fr)'">
+                      @for (p of c.points; track p.key; let i = $index) { <span (mouseenter)="mdHover.set(i)"></span> }
+                    </div>
+                  </div>
+                  <div class="md-xaxis" aria-hidden="true" [style.grid-template-columns]="'repeat(' + c.points.length + ', minmax(0, 1fr))'">
+                    @for (p of c.points; track mdRange() + p.key) { <span>{{ p.tick }}</span> }
+                  </div>
+                </div>
+              </div>
+            } @else {
+              <p class="md-muted">Upload sales reports for a few months to see the trend.</p>
+            }
+          </div>
+        </div>
+
+        <div class="md-side">
+          <div class="md-card md-att">
+            <div class="md-head">
+              <h2>Needs attention</h2>
+              @if (mdAttention().total) { <span class="md-badge">{{ mdAttention().total }}</span> }
+              <span class="md-flex"></span>
+              <a class="md-btn" routerLink="/inventory">See all</a>
+            </div>
+            <div class="md-att-list">
+              @for (a of mdAttention().rows; track a.key) {
+                <a class="md-att-row" [routerLink]="a.link">
+                  <span class="md-av" [style.background]="a.tint" [style.color]="a.fg">{{ a.init }}</span>
+                  <span class="md-att-txt"><b>{{ a.name }}</b><small>{{ a.why }}</small></span>
+                  <span class="md-flex"></span>
+                  <span class="md-tag" [style.background]="a.tint" [style.color]="a.fg"><i [style.background]="a.fg"></i>{{ a.tag }}</span>
+                </a>
+              } @empty {
+                <p class="md-muted">Nothing needs you right now.</p>
+              }
+            </div>
+          </div>
+          <div class="md-card md-dark">
+            <div class="md-head"><h2>Top cities</h2><span class="md-flex"></span><a class="md-btn md-btn-w" routerLink="/sales-performance">Map</a></div>
+            @if (mdCityRows().length) {
+              <div class="md-marqs">
+                @for (row of mdCityRows(); track $index) {
+                  <div class="md-marq" [class.rev]="$index === 1" [class.off]="$index === 1" [style.animation-duration.s]="26 + $index * 4">
+                    @for (c of row; track $index) { <span class="md-chip" [class.top]="c.top" [attr.title]="c.top ? 'Top city' : null"><i [style.background]="c.bg">{{ c.share }}%</i>{{ c.city }}</span> }
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="md-muted">No city sales yet.</p>
+            }
+          </div>
+        </div>
+
+        <div class="md-card md-prod">
+          <div class="md-head">
+            <h2>Products</h2>
+            <span class="md-flex"></span>
+            <label class="md-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M21 21l-6 -6"/></svg><input aria-label="Search products" placeholder="Search…" [value]="mdQuery()" (input)="mdQuery.set($any($event.target).value)"></label>
+            <a class="md-btn" routerLink="/sales-performance">See all</a>
+          </div>
+          <div class="md-trow md-thead"><span>Product</span><span>Stock</span><span>Units sold</span><span>Revenue</span></div>
+          <div class="md-tbody">
+            @for (p of mdProducts(); track p.name) {
+              <div class="md-trow">
+                <span class="md-pcell"><span class="md-pav" [style.background]="p.bg">{{ p.init }}</span><span class="md-pname"><b>{{ p.name }}</b><small>{{ p.share }}% of revenue</small></span></span>
+                <span>{{ p.stock }}</span>
+                <span>{{ num(p.units) }}</span>
+                <span><b>{{ money(p.revenue, 0) }}</b></span>
+              </div>
+            } @empty {
+              <p class="md-muted">{{ mdQuery() ? 'No product matches.' : 'No sales for this month yet.' }}</p>
+            }
+          </div>
+        </div>
+      </section>
+    }
+    } @else {
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ brand() || 'Brand overview' }}</h1><span class="muted">{{ brand() ? 'Overview' : 'Choose a brand to begin' }}</span></div></div>
       @if (brand()) {
@@ -308,6 +462,7 @@ interface RevBar {
         }
         <div class="overview-end" aria-hidden="true"></div>
       }
+    }
     }
 
     <!-- Cards and panels shared by both layouts (Pro + Dark, and every other look) -->
@@ -765,6 +920,141 @@ export class BrandOverviewPageComponent implements OnInit {
 
   /** The Pro look in the dark theme gets the new Revenue chart; every other look keeps the cards and "Revenue by month". */
   readonly revamp = computed(() => this.ui.look() === 'pro');
+  /** Modern look (Dec 2026): its own one-screen Overview (greeting, tiles + chart, Needs attention, Top cities, Products). */
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  readonly num = number;
+  /** First name of the signed-in person: first word of their Users-page name, else the part of the email before the @. */
+  readonly firstName = computed(() => {
+    const u = this.auth.user();
+    return (u?.name || '').trim().split(/\s+/)[0] || (u?.email || '').split('@')[0] || 'there';
+  });
+  readonly mdRanges = ['6M', '12M', 'All'] as const;
+  readonly mdRange = signal<'6M' | '12M' | 'All'>('12M');
+  readonly mdHover = signal(-1);
+  readonly mdQuery = signal('');
+
+  /** "+9.5% vs Oct" -> "↗ 9.5%" for the black pill on a tile. */
+  mdPill(n: KpiNote) {
+    const pct = n.text.replace(/^[+-]/, '').replace(/ vs .*/, '');
+    return (n.tone === 'up' ? '↗ ' : n.tone === 'down' ? '↘ ' : '') + pct;
+  }
+
+  /** Revenue by month: this year's line, the same months a year earlier as the faint line (not on All), full rupee axis. */
+  readonly mdChart = computed(() => {
+    const all = this.data()?.months ?? [];
+    if (all.length < 2) return null;
+    const range = this.mdRange();
+    const shown = range === 'All' ? all : all.slice(-(range === '6M' ? 6 : 12));
+    const byKey = new Map(all.map((m) => [m.monthKey, m.revenue]));
+    const prev = shown.map((m) => (range === 'All' ? null : byKey.get(`${Number(m.monthKey.slice(0, 4)) - 1}${m.monthKey.slice(4)}`) ?? null));
+    const max = Math.max(1, ...shown.map((m) => m.revenue), ...prev.map((v) => v ?? 0));
+    const mag = Math.pow(10, Math.floor(Math.log10(max / 4)));
+    const step = [1, 2, 2.5, 5, 10].map((s) => s * mag).find((s) => s * 4 >= max) ?? 10 * mag;
+    const top = step * 4;
+    const n = shown.length;
+    const X = (i: number) => (n === 1 ? 320 : (640 * i) / (n - 1));
+    const Y = (v: number) => 5 + 190 * (1 - v / top);
+    const line = (pts: { x: number; y: number }[]) =>
+      pts.reduce((d, q, i) => {
+        if (i === 0) return `M${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+        const p = pts[i - 1];
+        const mx = ((p.x + q.x) / 2).toFixed(1);
+        return `${d}C${mx} ${p.y.toFixed(1)} ${mx} ${q.y.toFixed(1)} ${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+      }, '');
+    const pts = shown.map((m, i) => ({ x: X(i), y: Y(m.revenue) }));
+    const cur = line(pts);
+    // The year-before line only joins months that have a value (gaps stay open).
+    let prevPath = '';
+    let run: { x: number; y: number }[] = [];
+    prev.forEach((v, i) => {
+      if (v === null) { if (run.length > 1) prevPath += line(run); run = []; return; }
+      run.push({ x: X(i), y: Y(v) });
+    });
+    if (run.length > 1) prevPath += line(run);
+    const every = Math.ceil(n / 12);
+    const points = shown.map((m, i) => {
+      const mm = Number(m.monthKey.slice(5, 7));
+      const yr = m.monthKey.slice(2, 4);
+      return { key: m.monthKey, tick: i % every === 0 ? SHORT_MONTHS[mm - 1] + (n > 12 ? ` ${yr}` : '') : '' };
+    });
+    const picked = shown.findIndex((m) => m.monthKey === this.loadedMonth());
+    const hi = this.mdHover() >= 0 && this.mdHover() < n ? this.mdHover() : picked >= 0 ? picked : n - 1;
+    const hm = shown[hi];
+    const hover = {
+      x: pts[hi].x.toFixed(1), y: pts[hi].y.toFixed(1), xp: (pts[hi].x / 640) * 100, yp: (pts[hi].y / 200) * 100,
+      label: hm.label.split(' ')[0], value: hm.revenue, prev: prev[hi], year: Number(hm.monthKey.slice(0, 4)),
+    };
+    return {
+      cur, fill: `${cur}L${X(n - 1).toFixed(1)} 200L0 200Z`, prev: prevPath, points, hover,
+      ticks: [4, 3, 2, 1, 0].map((k) => ({ value: (top * k) / 4, pos: ((5 + 190 * (1 - k / 4)) / 200) * 100 })),
+      label: shown.map((m) => `${m.label}: ${money(m.revenue, 0)}`).join('; '),
+    };
+  });
+
+  /** Needs attention: stock statuses that need a step (biggest first in urgency) plus ads spent on out-of-stock items. */
+  readonly mdAttention = computed(() => {
+    const d = this.data();
+    const look: Record<string, [string, string, string, string, string]> = {
+      out: ['Out of stock', 'Out of stock', '#FDE8E8', '#B42318', 'OS'],
+      urgent: ['Reorder urgently', 'Urgent', '#FDEBDD', '#A8430A', 'RU'],
+      now: ['Reorder now', 'Reorder', '#FBF1D3', '#7A5900', 'RN'],
+      nosales: ['No recent sales', 'No sales', '#ECEBF8', '#4A4690', 'NS'],
+      covered: ['Incoming stock', 'Incoming', '#E3EEFA', '#1F5F99', 'IN'],
+    };
+    const st = d?.inventory?.statuses ?? [];
+    const rows: { key: string; init: string; name: string; why: string; tag: string; tint: string; fg: string; link: string }[] = [];
+    const wasted = d?.campaign?.spendSplit?.parts.find((p) => p.key === 'out');
+    if (wasted && wasted.spend > 0) {
+      rows.push({ key: 'ads', init: 'Ad', name: 'Ads on empty shelves', why: `${money(wasted.spend, 0)} spent on out-of-stock items`, tag: 'Wasted', tint: '#FDE8E8', fg: '#B42318', link: '/campaign-analysis' });
+    }
+    for (const key of ['out', 'urgent', 'now', 'nosales', 'covered']) {
+      const s = st.find((x) => x.key === key);
+      if (!s || !s.listings) continue;
+      const [name, tag, tint, fg, init] = look[key];
+      const what = `${s.listings} listing${s.listings === 1 ? '' : 's'}`;
+      rows.push({ key, init, name, tag, tint, fg, link: '/inventory', why: key === 'out' ? `${what} with no stock` : `${what} · ${number(s.units)} units in stock` });
+    }
+    const total = st.filter((x) => x.key === 'out' || x.key === 'urgent' || x.key === 'now').reduce((t, x) => t + x.listings, 0);
+    return { rows: rows.slice(0, 5), total };
+  });
+
+  /** Top cities for the dark card: up to 15 cities in three moving rows (1-5, 6-10, 11-15), each row doubled for the loop. */
+  readonly mdCityRows = computed(() => {
+    const s = this.data()?.sales;
+    if (!s) return [];
+    const list = [...(s.cities?.length ? s.cities : s.topCities)].sort((a, b) => b.revenue - a.revenue).slice(0, 15);
+    const total = s.totalRevenue || list.reduce((t, c) => t + c.revenue, 0) || 1;
+    const bgs = ['#D9D6F5', '#F7D6DF', '#CFDCF4', '#DCEFE4', '#F6E7C8'];
+    const chips = list.map((c, i) => {
+      const pct = (c.revenue / total) * 100;
+      return { city: c.city, share: pct >= 1 ? String(Math.round(pct)) : '<1', bg: i === 0 ? '#FFD84D' : bgs[i % bgs.length], top: i === 0 };
+    });
+    const rows = [];
+    for (let i = 0; i < chips.length; i += 5) rows.push(chips.slice(i, i + 5));
+    return rows.map((r) => [...r, ...r]);
+  });
+
+  /** Products card: the month's top products with stock from the latest inventory where the name matches. */
+  readonly mdProducts = computed(() => {
+    const d = this.data();
+    const q = this.mdQuery().trim().toLowerCase();
+    const stock = new Map((d?.inventory?.topSellers ?? []).map((p) => [p.productName.toLowerCase(), p.stock]));
+    const bgs = ['#D9D6F5', '#F7D6DF', '#CFDCF4', '#DCEFE4', '#F6E7C8'];
+    return (d?.sales?.topProducts ?? [])
+      .filter((p) => !q || p.productName.toLowerCase().includes(q))
+      .slice(0, 4) // four rows fit the one-screen card without scrolling
+      .map((p, i) => {
+        const words = p.productName.replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/);
+        const st = stock.get(p.productName.toLowerCase());
+        return {
+          name: p.productName, units: p.units, revenue: p.revenue, share: Math.round(p.sharePct),
+          init: ((words[0]?.[0] || '?') + (words[1]?.[0] || '')).toUpperCase(), bg: bgs[i % bgs.length],
+          stock: st === undefined ? '–' : number(st),
+        };
+      });
+  });
+
+
   /** Pro + Light uses the same Overview with colours retuned for white (Dec 2026). */
   readonly light = computed(() => this.ui.theme() !== 'dark');
   readonly revRanges: RevRange[] = ['6M', '12M', 'All'];

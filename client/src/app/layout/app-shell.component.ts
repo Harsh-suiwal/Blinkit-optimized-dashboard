@@ -1,4 +1,4 @@
-﻿import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
+﻿import { Component, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api.service';
@@ -11,7 +11,49 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
   selector: 'app-shell',
   imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent],
   template: `
-    @if (!ui.presenting()) {
+    @if (modern() && !ui.presenting()) {
+      <!-- Modern look (Dec 2026): pages in a white pill bar on top; Profit, Strategy, Uploads, Users, Profile and Log out in the user chip's menu -->
+      <header class="md-top">
+        <label class="md-brand" title="Brand">
+          <span class="md-brand-dot" aria-hidden="true">{{ brandInitial() }}</span>
+          <select aria-label="Brand" [ngModel]="ui.focusedBrand()" (ngModelChange)="ui.setBrand($event)">
+            @if (auth.user()?.perms?.allBrands) { <option value="">All brands</option> }
+            @for (brand of selectableBrands(); track brand) { <option [value]="brand">{{ brand }}</option> }
+          </select>
+        </label>
+        <nav class="md-nav" aria-label="Main">
+          @if (auth.sees('overview')) { <a routerLink="/overview" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg>Overview</a> }
+          @if (auth.sees('sales')) { <a routerLink="/sales-performance" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16v-5"/><path d="M11 16v-9"/><path d="M16 16v-6"/></svg>Sales</a> }
+          @if (auth.sees('stock')) { <a routerLink="/inventory" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9z"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>Stock</a> }
+          @if (auth.sees('ads')) { <a routerLink="/campaign-analysis" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a3 3 0 0 1 0 6"/><path d="M12 8l4.5 -3.8a.9 .9 0 0 1 1.5 .7v12.2a.9 .9 0 0 1 -1.5 .7l-4.5 -3.8h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z"/></svg>Advertising</a> }
+          @if (auth.sees('trends')) { <a routerLink="/monthly-comparison" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6 -6l4 4l8 -8"/><path d="M14 7h7v7"/></svg>Trends</a> }
+          @if (auth.sees('reports')) { <a routerLink="/reports" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/></svg>Reports</a> }
+        </nav>
+        <span class="md-gap"></span>
+        <button type="button" class="md-ic" title="Present" aria-label="Present" (click)="ui.startPresenting()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18"/><path d="M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-10"/><path d="M12 16v4"/><path d="M9 20h6"/><path d="M8 12l3 -3l2 2l3 -3"/></svg></button>
+        @if (ui.focusedBrand() && !noBrandAssigned()) {
+          <button type="button" class="md-ic" title="Notifications" [attr.aria-label]="notesUrgent() ? 'Notifications, ' + notesUrgent() + ' urgent' : 'Notifications'" (click)="openNotes()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg>@if (notesUrgent()) { <span class="md-ic-dot" aria-hidden="true"></span> }</button>
+        }
+        <div class="md-user-wrap" (mouseleave)="userMenu.set(false)">
+          <button type="button" class="md-user" aria-haspopup="menu" [attr.aria-expanded]="userMenu()" (click)="userMenu.set(!userMenu())" (mouseenter)="userMenu.set(true)">
+            <span class="md-user-av" aria-hidden="true">{{ userInitials() }}</span>
+            <span class="md-user-txt"><b>{{ firstName() }}</b><small>{{ auth.user()?.roleLabel || auth.user()?.role }}</small></span>
+            <svg class="md-user-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+          </button>
+          @if (userMenu()) {
+            <nav class="md-menu" role="menu" aria-label="More pages" (click)="userMenu.set(false)">
+              @if (auth.can('profit') && auth.sees('profit')) { <a role="menuitem" routerLink="/profit" routerLinkActive="active">Profit</a> }
+              @if (auth.sees('strategy')) { <a role="menuitem" routerLink="/strategy" routerLinkActive="active">Strategy</a> }
+              @if (auth.can('upload')) { <a role="menuitem" routerLink="/uploads" routerLinkActive="active">Uploads</a> }
+              @if (auth.can('manageUsers')) { <a role="menuitem" routerLink="/users" routerLinkActive="active">Users</a> }
+              <a role="menuitem" routerLink="/profile" routerLinkActive="active">Profile</a>
+              <button type="button" role="menuitem" class="md-menu-out" (click)="auth.logout()">Log out</button>
+            </nav>
+          }
+        </div>
+      </header>
+    }
+    @if (!ui.presenting() && !modern()) {
     <nav class="sidebar" [class.collapsed]="ui.collapsed()">
       <div class="sidebar-focus sidebar-workspace">
         <label class="sidebar-focus-label" for="brandFocusSelect">Brand</label>
@@ -103,7 +145,7 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
       </header>
     }
 
-    <main class="main-content" [class.sidebar-collapsed]="ui.collapsed()" [class.presenting]="ui.presenting()">
+    <main class="main-content" [class.sidebar-collapsed]="ui.collapsed()" [class.presenting]="ui.presenting()" [class.md-main]="modern()">
       @if (noBrandAssigned()) {
         <section class="overview-empty no-brand">
           <h2>No brand assigned</h2>
@@ -131,6 +173,28 @@ export class AppShellComponent implements OnInit {
   readonly ui = inject(UiStateService);
   /** Pro look (dark and, since Dec 2026, light): the sidebar is a 64px icon rail (12px from the edge) that opens as a drawer on hover. */
   readonly rail = computed(() => this.ui.look() === 'pro');
+  /** Modern look: top bar + right-edge drawer instead of the sidebar. */
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  /** The notes panel (hinge hidden in Modern; the Notes button in the top bar opens it). */
+  readonly notesPanel = viewChild(BrandNotesComponent);
+  /** Modern: the user chip opens a small menu with the pages that are not in the top bar. */
+  readonly userMenu = signal(false);
+  readonly notesUrgent = computed(() => this.notesPanel()?.urgentCount() ?? 0);
+  /** First name of the signed-in person: first word of their Users-page name, else the part of the email before the @. */
+  readonly firstName = computed(() => {
+    const u = this.auth.user();
+    const name = (u?.name || '').trim().split(/\s+/)[0];
+    return name || (u?.email || '').split('@')[0] || 'You';
+  });
+  readonly userInitials = computed(() => {
+    const u = this.auth.user();
+    const parts = (u?.name || u?.email?.split('@')[0] || '?').trim().split(/[\s._-]+/).filter(Boolean);
+    return ((parts[0]?.[0] || '?') + (parts[1]?.[0] || '')).toUpperCase();
+  });
+
+  openNotes() {
+    this.notesPanel()?.hingeClick();
+  }
   readonly brands = signal<string[]>([]);
   readonly leaderActive = signal(false);
   /** The current URL path, kept up to date on every navigation (for the per-brand tab check). */
@@ -202,6 +266,33 @@ export class AppShellComponent implements OnInit {
       // Re-read the brand list after an upload / clear, without a page reload.
       if (this.ui.lookupsVersion() > 0) void this.loadBrands();
     });
+    // Modern Overview: one screen, never scrolls. <html class="md-fit"> locks the page and shows the glass plane. The top bar
+    // keeps its size on every page; only the Overview below it is zoomed down (--md-zoom) when the window is smaller than the
+    // 1440 x 900 design, and --md-avail is the height under the top bar in design px.
+    effect(() => {
+      const path = this.currentUrl().split(/[?#]/)[0];
+      this.fitOn = this.modern() && !this.ui.presenting() && (path === '/' || path.startsWith('/overview'));
+      this.applyFit();
+    });
+  }
+
+  private fitOn = false;
+
+  @HostListener('window:resize')
+  applyFit() {
+    const root = document.documentElement;
+    if (!this.fitOn || window.innerWidth < 700) {
+      root.classList.remove('md-fit');
+      root.style.removeProperty('--md-zoom');
+      root.style.removeProperty('--md-avail');
+      return;
+    }
+    const top = 28 + 52; // the top bar's margin and height
+    const avail = window.innerHeight - top;
+    const zoom = Math.min(1, avail / (900 - top), window.innerWidth / 1440);
+    root.classList.add('md-fit');
+    root.style.setProperty('--md-zoom', String(zoom));
+    root.style.setProperty('--md-avail', `${avail / zoom}px`);
   }
 
   async ngOnInit() {
