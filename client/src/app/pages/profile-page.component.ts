@@ -25,8 +25,11 @@ const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
   selector: 'app-profile-page',
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>Profile</h1><span class="muted">Your account, what you can see, and how the dashboard looks on this computer.</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Profile</span></span> } @else { Profile }</h1>@if (!modern()) { <span class="muted">Your account, what you can see, and how the dashboard looks on this computer.</span> }</div></div>
     </header>
+    @if (modern()) {
+      <section class="cards mdx-kpis"><div class="card"><div class="card-label">Role</div><div class="card-value">{{ role() || '–' }}</div></div><div class="card"><div class="card-label">Brands</div><div class="card-value">{{ brandCount() }}</div></div><div class="card"><div class="card-label">Status</div><div class="card-value">Signed in</div></div><div class="card"><div class="card-label">Look</div><div class="card-value">Modern</div></div></section>
+    }
     <section class="pf">
       <div class="pf-card pf-id" aria-label="Signed in as">
         <span class="pf-av" [style.background]="color()" aria-hidden="true">{{ initials() }}</span>
@@ -155,6 +158,7 @@ export class ProfilePageComponent implements OnDestroy {
     }
   }
   readonly ui = inject(UiStateService);
+  readonly modern = computed(() => this.ui.look() === 'modern');
   readonly check = CHECK;
   readonly themes: { key: ThemeChoice; label: string }[] = [
     { key: 'light', label: 'Light' },

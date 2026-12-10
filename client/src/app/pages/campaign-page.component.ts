@@ -14,6 +14,8 @@ import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
+import { MdCountDirective } from '../shared/md-count.directive';
+import { MdGlideDirective } from '../shared/md-glide.directive';
 import { UploadBoxComponent, UploadContext, UploadResult, UploadRun } from '../shared/upload-box.component';
 
 /** One campaign (by name) waiting for a brand; detail lists the sheet(s) and ID(s) it appears under. */
@@ -78,14 +80,34 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
 
 @Component({
   selector: 'app-campaign-page',
-  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent, MdCountDirective, MdGlideDirective],
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Advertising</span></span> } @else { Advertising }</h1>@if (!modern()) { <span class="muted">{{ lastUpdated() }}</span> }</div>
+        @if (modern() && !noBrandData()) {
+          <!-- Modern: search and the sheet tabs sit in the title row -->
+          <input id="campaignSearch" data-mdx="hsearch" type="search" aria-label="Search campaigns" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search campaign">
+          <div class="sheet-tabs" role="tablist" mdxGlide>@for (tab of sheetTabs; track tab) { <button type="button" role="tab" class="sheet-tab" [class.active]="sheetType() === tab" (click)="changeSheetType(tab)">{{ sheetLabel(tab) }}</button> }</div>
+        }
+      </div>
       <div class="topbar-right">
+        @if (modern()) {
+          @if (!noBrandData() && periods().length) {
+            <div class="md-fstrip" role="group" aria-label="Filters">
+              <label class="md-fic" [title]="'Period: ' + periodLabelOf(selectedPeriod())">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg>
+                <select id="periodSelect" aria-label="Period" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
+              </label>
+            </div>
+          }
+          @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
+          @if (isAdmin()) { <button type="button" class="md-ibtn" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
+          @if (!ui.presenting()) { <button type="button" class="md-blackbtn mdx-icondl" title="Get sheet" aria-label="Get sheet" (click)="exportCampaign()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
+        } @else {
         @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="exportCampaign()">Get Sheet</button> }
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
+        }
       </div>
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
@@ -115,11 +137,13 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     @if (noBrandData()) {
       <app-brand-no-data tab="advertising" [brand]="ui.focusedBrand()" [canUpload]="canUpload()" />
     } @else {
+    @if (!modern()) {
     <section class="controls campaign-controls">
       <label class="filter-label" for="periodSelect">Period</label>
       <select id="periodSelect" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
       <div class="sheet-tabs" role="tablist">@for (tab of sheetTabs; track tab) { <button type="button" role="tab" class="sheet-tab" [class.active]="sheetType() === tab" (click)="changeSheetType(tab)">{{ sheetLabel(tab) }}</button> }</div>
       <input id="campaignSearch" type="search" aria-label="Search campaigns" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search campaign...">    </section>
+    }
 
     @if (brandChips().length && !ui.focusedBrand()) {
       <section class="brand-bar"><app-brand-filter [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
@@ -130,14 +154,16 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     @if (focusNote()) { <p class="muted brand-note">{{ focusNote() }}</p> }
 
     @if (selection().count) { <p class="ad-scope-note">Showing {{ selection().count }} of {{ scopeTotal() }} ads</p> }
-    <section class="cards campaign-kpis ad-kpis">
-      <div class="card"><div class="card-label">Total Ad Spend</div><div class="card-value">{{ money(totals().totalAdSpend) }}</div></div>
+    <section class="cards campaign-kpis ad-kpis" [class.mdx-kpis]="modern()">
+      <div class="card"><div class="card-label">Total Ad Spend</div><div class="card-value" [mdxCount]="money(totals().totalAdSpend)"></div></div>
+      @if (!modern()) {
       <div class="card"><div class="card-label">Impressions</div><div class="card-value">{{ number(totals().totalImpressions) }}</div></div>
       <div class="card"><div class="card-label">Add to Cart</div><div class="card-value">{{ number(totals().totalAtc) }}</div></div>
-      <div class="card"><div class="card-label">Qty Sold</div><div class="card-value">{{ number(totals().totalUnits) }}</div></div>
-      <div class="card"><div class="card-label">Total Sales</div><div class="card-value">{{ money(totals().totalSales) }}</div></div>
-      <div class="card"><div class="card-label">Overall ROAS</div><div class="card-value">{{ roas(totals().overallRoas) }}</div></div>
-      <div class="card"><div class="card-label">New Users</div><div class="card-value">{{ number(totals().totalNewUsers) }}</div></div>
+      }
+      <div class="card"><div class="card-label">Qty Sold</div><div class="card-value" [mdxCount]="number(totals().totalUnits)"></div></div>
+      <div class="card"><div class="card-label">Total Sales</div><div class="card-value" [mdxCount]="money(totals().totalSales)"></div></div>
+      <div class="card"><div class="card-label">Overall ROAS</div><div class="card-value" [mdxCount]="roas(totals().overallRoas)"></div></div>
+      @if (!modern()) { <div class="card"><div class="card-label">New Users</div><div class="card-value">{{ number(totals().totalNewUsers) }}</div></div> }
     </section>
 
     <section class="ad-trend">
@@ -204,7 +230,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       </div>
     </section>
 
-    <section class="legend"><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span><span class="legend-item muted">Click a campaign for its keyword/category breakdown and daily trend.</span></section>
+    <section class="legend" [hidden]="modern()"><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span><span class="legend-item muted">Click a campaign for its keyword/category breakdown and daily trend.</span></section>
     @if (selection().count) {
       <section class="selection-bar" aria-live="polite">
         <strong>{{ selection().count }} of {{ scopeTotal() }} ads selected</strong>
@@ -434,6 +460,8 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
   readonly clearOpen = signal(false);
   readonly periods = signal<CampaignPeriod[]>([]);
   readonly selectedPeriod = signal('');
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  periodLabelOf(key: string) { return this.periods().find((p) => p.periodKey === key)?.periodLabel ?? key; }
   /** What the last load found for the picked brand: does it have campaign data in any period or sheet type? */
   private readonly brandScan = signal<{ brand: string; hasData: boolean } | null>(null);
   /** A brand is picked and it has no campaign data anywhere: the page shows the "no data" page instead of empty cards and tables. */

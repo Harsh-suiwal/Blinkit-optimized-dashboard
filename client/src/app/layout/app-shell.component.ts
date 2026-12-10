@@ -1,4 +1,5 @@
-﻿import { Component, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
+﻿import { MdGlideDirective } from '../shared/md-glide.directive';
+import { Component, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api.service';
@@ -9,7 +10,7 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
 
 @Component({
   selector: 'app-shell',
-  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent],
+  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent, MdGlideDirective],
   template: `
     @if (modern() && !ui.presenting()) {
       <!-- Modern look (Dec 2026): pages in a white pill bar on top; Profit, Strategy, Uploads, Users, Profile and Log out in the user chip's menu -->
@@ -21,7 +22,7 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
             @for (brand of selectableBrands(); track brand) { <option [value]="brand">{{ brand }}</option> }
           </select>
         </label>
-        <nav class="md-nav" aria-label="Main">
+        <nav class="md-nav" aria-label="Main" mdxGlide>
           @if (auth.sees('overview')) { <a routerLink="/overview" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg>Overview</a> }
           @if (auth.sees('sales')) { <a routerLink="/sales-performance" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16v-5"/><path d="M11 16v-9"/><path d="M16 16v-6"/></svg>Sales</a> }
           @if (auth.sees('stock')) { <a routerLink="/inventory" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9z"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>Stock</a> }
@@ -287,9 +288,11 @@ export class AppShellComponent implements OnInit {
       root.style.removeProperty('--md-avail');
       return;
     }
-    const top = 28 + 52; // the top bar's margin and height
+    // The top bar is drawn at 70% (36px), 2px from the top as on the other pages. The Overview below it is drawn up to 6%
+    // larger than the 1440 x 900 design when the window has room, and zoomed down to fit when it does not.
+    const top = 2 + 37 + 4;
     const avail = window.innerHeight - top;
-    const zoom = Math.min(1, avail / (900 - top), window.innerWidth / 1440);
+    const zoom = Math.min(1.06, avail / (900 - 80), (window.innerWidth / 1440) * 1.06);
     root.classList.add('md-fit');
     root.style.setProperty('--md-zoom', String(zoom));
     root.style.setProperty('--md-avail', `${avail / zoom}px`);

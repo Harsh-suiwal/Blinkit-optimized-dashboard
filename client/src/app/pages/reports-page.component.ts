@@ -1,10 +1,13 @@
-import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, ElementRef, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { applySymRows } from '../core/md-grid';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { BrandReport } from '../core/models';
 import { REPORT_SECTIONS, ReportInputs, ReportSettings, availableSections, emptyInputs, renderReport } from '../core/report-render';
 import { UiStateService } from '../core/ui-state.service';
+import { openReportWindow, reportFileName } from '../core/report-window';
+import { MdGlideDirective } from '../shared/md-glide.directive';
 
 type InputGroup = 'price' | 'availability' | 'decisions';
 
@@ -15,15 +18,22 @@ type InputGroup = 'price' | 'availability' | 'decisions';
  */
 @Component({
   selector: 'app-reports-page',
+  imports: [MdGlideDirective],
   template: `
     <header class="topbar report-controls">
-      <div class="topbar-left"><div><h1>Brand Reports</h1><span class="muted">{{ brand() || 'Select a brand' }}</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Brand Reports</span></span> } @else { Brand Reports }</h1>@if (!modern()) { <span class="muted">{{ brand() || 'Select a brand' }}</span> }</div></div>
       @if (data()) {
         <div class="topbar-right rx-top-acts">
+          @if (modern()) {
+            <button type="button" class="mdx-pdf" title="Export as PDF" aria-label="Export as PDF" (click)="print()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg>PDF
+            </button>
+          } @else {
           @if (lastExport(); as le) { <span class="rx-chip" [title]="'Last exported ' + le.when">Last export {{ le.short }} · {{ le.pages }} pages</span> }
           <button type="button" class="rx-btn rx-pri" (click)="print()">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>Export as PDF
           </button>
+          }
         </div>
       }
     </header>
@@ -36,7 +46,7 @@ type InputGroup = 'price' | 'availability' | 'decisions';
           @if (data(); as d) {
             <div class="rpx-block">
               <div class="rx-eyebrow">Start from</div>
-              <div class="rx-seg rpx-presets" role="group" aria-label="Report preset">
+              <div class="rx-seg rpx-presets" role="group" aria-label="Report preset" mdxGlide="line">
                 <button type="button" [class.on]="preset() === 'client'" [attr.aria-pressed]="preset() === 'client'" (click)="applyPreset('client')">Client</button>
                 @if (isAdmin()) { <button type="button" [class.on]="preset() === 'internal'" [attr.aria-pressed]="preset() === 'internal'" (click)="applyPreset('internal')">Internal</button> }
                 <button type="button" [class.on]="preset() === 'custom'" [attr.aria-pressed]="preset() === 'custom'" (click)="applyPreset('custom')">Custom</button>
@@ -46,10 +56,10 @@ type InputGroup = 'price' | 'availability' | 'decisions';
 
             <div class="rpx-block">
               <div class="rpx-bh"><span class="rx-eyebrow">Months</span><span class="rpx-key"><i class="s"></i>Sales <i class="a"></i>Ads</span></div>
-              <div class="rpx-months" role="group" aria-label="Months in the report">
+              <div class="rpx-months" role="group" aria-label="Months in the report" [attr.data-n]="d.availableMonths.length" #monthsBox>
                 @for (m of d.availableMonths; track m.monthKey) {
                   <button type="button" class="rpx-month" [class.on]="d.selectedMonths.includes(m.monthKey)" [attr.aria-pressed]="d.selectedMonths.includes(m.monthKey)" (click)="toggleMonth(m.monthKey)" [title]="m.hasSales && m.hasAds ? 'Sales and advertising' : m.hasSales ? 'Sales only' : 'Advertising only'">
-                    <span>{{ m.label }}</span><span class="rpx-dots"><i class="s" [class.off]="!m.hasSales"></i><i class="a" [class.off]="!m.hasAds"></i></span>
+                    <span>{{ modern() ? shortLabel(m.monthKey) : m.label }}</span><span class="rpx-dots"><i class="s" [class.off]="!m.hasSales"></i><i class="a" [class.off]="!m.hasAds"></i></span>
                   </button>
                 }
               </div>
@@ -125,23 +135,36 @@ type InputGroup = 'price' | 'availability' | 'decisions';
             } @else {
               <div class="rx-card rpx-bar report-controls">
                 <div class="rpx-bar-l">
+                  @if (!modern()) {
                   <span class="rpx-count"><b>{{ pages().length }}</b> pages</span>
                   <span class="rx-chip">{{ periodText() }}</span>
                   @if (includeProfit() && isAdmin()) { <span class="rx-chip rx-warn"><i></i>Internal: has profit</span> } @else { <span class="rx-chip rx-ok"><i></i>Client-safe</span> }
                   @for (w of warnings(); track w) { <span class="rx-chip rx-warn" [title]="w"><i></i><span class="rx-fit" style="max-width: 260px">{{ w }}</span></span> }
+                  }
                 </div>
-                <div class="rx-seg" role="group" aria-label="Preview size">
+                <div class="rx-seg" role="group" aria-label="Preview size" mdxGlide="line">
                   @for (z of zooms; track z.v) { <button type="button" [class.on]="zoom() === z.v" [attr.aria-pressed]="zoom() === z.v" (click)="zoom.set(z.v)">{{ z.label }}</button> }
                 </div>
               </div>
-              @if (pages().length > 1) {
+              @if (pages().length > 1 && !modern()) {
                 <nav class="rpx-pages report-controls" aria-label="Jump to a page">
                   @for (p of pages(); track $index; let i = $index) {
                     <button type="button" class="rpx-page" [class.on]="i === pageAt()" (click)="goPage(i)" [title]="p.title"><span class="rx-mono">{{ i + 1 }}</span><span class="rx-fit">{{ p.title }}</span></button>
                   }
                 </nav>
               }
-              <div #preview class="report-preview" [style.zoom]="zoom()" [innerHTML]="html()"></div>
+              <div #preview class="report-preview" [style.zoom]="modern() ? null : zoom()" [innerHTML]="html()" (dblclick)="modern() && openPdfView()"></div>
+              @if (modern() && pages().length) {
+                <!-- Modern: the tablet shows one page; these switch pages. Double-click the page or the button opens the whole report for PDF. -->
+                <div class="mdx-tbar report-controls">
+                  <button type="button" class="mdx-pg" aria-label="Previous page" [disabled]="pageAt() === 0" (click)="goPage(pageAt() - 1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
+                  <span class="mdx-pgn"><b>{{ pageAt() + 1 }}</b> / {{ pages().length }}</span>
+                  <button type="button" class="mdx-pg" aria-label="Next page" [disabled]="pageAt() >= pages().length - 1" (click)="goPage(pageAt() + 1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg></button>
+                  <span class="mdx-flex"></span>
+                  <span class="mdx-hint" aria-hidden="true"></span>
+                  <button type="button" class="mdx-pdfopen" (click)="openPdfView()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V4h4"/><path d="M20 8V4h-4"/><path d="M4 16v4h4"/><path d="M20 16v4h-4"/></svg>Open PDF view</button>
+                </div>
+              }
             }
           } @else if (loading()) {
             <div class="rx-skel report-controls" style="height: 560px"></div>
@@ -169,6 +192,13 @@ export class ReportsPageComponent {
   readonly zoom = signal(0.6);
   readonly sectionList = REPORT_SECTIONS;
   readonly isAdmin = computed(() => this.auth.can('profit'));
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  private readonly monthsBox = viewChild<ElementRef<HTMLElement>>('monthsBox');
+  /** "Jun 26" for the Modern month strip. */
+  shortLabel(monthKey: string) {
+    const [y, m] = monthKey.split('-').map(Number);
+    return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${String(y).slice(-2)}`;
+  }
   private requestId = 0;
 
   /** What is actually used: an input group that is switched off counts as empty. */
@@ -285,8 +315,25 @@ export class ReportsPageComponent {
   });
 
   goPage(i: number) {
+    const n = this.pages().length;
+    if (n && (i < 0 || i >= n)) return;
     this.pageAt.set(i);
+    if (this.modern()) { this.markPage(); return; }
     this.preview()?.nativeElement.querySelectorAll('section.rs')[i]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /** Modern: only the current page shows on the tablet screen (class mdx-cur). */
+  private markPage() {
+    this.preview()?.nativeElement.querySelectorAll('section.rs').forEach((sec, k) => sec.classList.toggle('mdx-cur', k === this.pageAt()));
+  }
+
+  /** Modern: the whole report on its own in a new tab, with the browser's print window open for "Save as PDF". */
+  openPdfView() {
+    const d = this.data();
+    if (!d) return;
+    const picked = d.availableMonths.filter((m) => d.selectedMonths.includes(m.monthKey));
+    const period = picked.length ? (picked.length === 1 ? picked[0].label : `${picked[0].label}-${picked[picked.length - 1].label}`) : '';
+    if (!openReportWindow(renderReport(d, this.settings()), reportFileName(d.brand, period))) this.print();
   }
 
   /** Reads the slide titles once the preview has drawn. */
@@ -300,6 +347,7 @@ export class ReportsPageComponent {
     });
     this.pages.set(list);
     if (this.pageAt() >= list.length) this.pageAt.set(0);
+    if (this.modern()) this.markPage();
   }
 
   constructor() {
@@ -313,6 +361,11 @@ export class ReportsPageComponent {
         this.forceCustom.set(false);
         this.data.set(null);
       });
+    });
+    // Modern: the month strip on the symmetric grid (7 = 1+3+3 ...)
+    afterRenderEffect(() => {
+      this.data();
+      if (this.modern()) applySymRows(this.monthsBox()?.nativeElement);
     });
     effect(() => {
       this.html(); this.zoom();

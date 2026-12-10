@@ -18,7 +18,7 @@ const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'O
   imports: [UploadBoxComponent],
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>Profit</h1><span class="muted">{{ brand() || 'Pick a brand' }}</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Profit</span></span> } @else { Profit }</h1>@if (!modern()) { <span class="muted">{{ brand() || 'Pick a brand' }}</span> }</div></div>
       @if (isAdmin() && brand()) {
         <div class="topbar-right rx-top-acts">
           <label class="rx-switch-row" title="Turn off to leave the Advertising spend out of the costs">
@@ -32,6 +32,9 @@ const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'O
       }
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
+    @if (modern() && isAdmin() && brand() && data()?.available?.months?.length) { @if (data(); as d) {
+      <section class="cards mdx-kpis"><div class="card"><div class="card-label">Net profit · {{ periodLabel() }}</div><div class="card-value">{{ signed(d.totals.profit) }}</div></div><div class="card"><div class="card-label">Margin</div><div class="card-value">{{ percent(d.totals.marginPct) }}</div></div><div class="card"><div class="card-label">Net sales</div><div class="card-value">{{ money(d.totals.net, 0) }}</div></div><div class="card"><div class="card-label">Costs</div><div class="card-value">{{ money(totalCosts(), 0) }}</div></div></section>
+    } }
 
     @if (!isAdmin()) {
       <section class="overview-empty"><h2>Admins only</h2><p class="muted">Profit and cost figures are visible to admins.</p></section>
@@ -345,6 +348,7 @@ export class ProfitPageComponent {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   readonly ui = inject(UiStateService);
+  readonly modern = computed(() => this.ui.look() === 'modern');
   readonly brand = computed(() => this.ui.focusedBrand());
   readonly data = signal<ProfitView | null>(null);
   readonly loading = signal(false);

@@ -1,10 +1,12 @@
 ﻿import { NgClass } from '@angular/common';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, ElementRef, HostListener, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { FlipGrid, applySymRows } from '../core/md-grid';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { money, number } from '../core/formatters';
 import { MonthMetrics, SalesMonth, SalesMonthColumn, SalesMonthComparison } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
+import { MdCountDirective } from '../shared/md-count.directive';
 import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
 
 type Metric = 'revenue' | 'orderCount' | 'units' | 'avgOrderValue';
@@ -31,11 +33,44 @@ const METRICS: { key: Metric; label: string }[] = [
  *  Look (Dec 2026): one card per month, Overview-style bars, tables with sticky header and first column. Styles: "Trends tab (Dec 2026)" block in public/style.css, prefix tt-. */
 @Component({
   selector: 'app-monthly-page',
-  imports: [NgClass, UploadBoxComponent],
+  imports: [NgClass, UploadBoxComponent, MdCountDirective],
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>Trends</h1><span class="muted">{{ brand() || 'All brands combined' }}</span></div></div>
-      @if (isAdmin()) {
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Trends</span></span> } @else { Trends }</h1>@if (!modern()) { <span class="muted">{{ brand() || 'All brands combined' }}</span> }</div>
+        @if (modern() && months().length) {
+          <!-- Modern: the months to compare live behind one calendar icon (badge = months on) -->
+          <div class="md-fstrip mdx-ttcal" role="group" aria-label="Months">
+            <div class="mdx-mcal" [class.open]="calOpen()">
+              <button type="button" class="md-fic mdx-mcal-btn" title="Months to compare" aria-haspopup="true" [attr.aria-expanded]="calOpen()" (click)="calOpen.set(!calOpen())">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg>
+                <i class="mdx-badge" aria-hidden="true">{{ selected().length }}</i>
+              </button>
+              <div class="mdx-mcal-pop" role="dialog" aria-label="Months to compare">
+                <div class="mdx-mcal-h">Months to compare</div>
+                <div class="tt-chips mdx-ttchips" role="group" aria-label="Months to compare">
+                  @for (m of months(); track m.monthKey) {
+                    <button type="button" class="tt-chip" [class.on]="isSelected(m.monthKey)" [class.part]="m.partial" [attr.aria-pressed]="isSelected(m.monthKey)" (click)="toggleMonth(m.monthKey)">
+                      <span class="tt-box" aria-hidden="true">@if (isSelected(m.monthKey)) {<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>}</span>{{ shortMonth(m.monthKey) }}
+                    </button>
+                  }
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+      @if (modern() && months().length) {
+        <div class="topbar-right">
+          <!-- Measure tabs: a black pill glides to the picked one -->
+          <div class="tt-seg mdx-ttseg" role="tablist" aria-label="Measure" #measureSeg>
+            <i class="mdx-segpill" aria-hidden="true" [style.left.px]="segPill().left" [style.width.px]="segPill().width"></i>
+            @for (option of metricOptions; track option.key) {
+              <button type="button" role="tab" [class.on]="metric() === option.key" [attr.aria-selected]="metric() === option.key" (click)="metric.set(option.key)">{{ option.label }}</button>
+            }
+          </div>
+          @if (isAdmin()) { <app-upload-box label="Upload monthly sales report" accept=".xlsx,.xls" [run]="uploadRun" /> }
+        </div>
+      } @else if (isAdmin()) {
         <div class="topbar-right"><app-upload-box label="Upload monthly sales report" accept=".xlsx,.xls" [run]="uploadRun" /></div>
       }
     </header>
@@ -50,7 +85,16 @@ const METRICS: { key: Metric; label: string }[] = [
         @if (!isAdmin()) { <p class="muted">Ask an admin to upload the monthly reports.</p> }
       </section>
     } @else if (months().length) {
+      @if (modern() && kpis(); as k) {
+        <section class="cards mdx-kpis">
+          <div class="card"><div class="card-label">Revenue · {{ k.range }}</div><div class="card-value" [mdxCount]="money(k.revenue, 0)"></div></div>
+          <div class="card"><div class="card-label">Unique orders</div><div class="card-value" [mdxCount]="number(k.orders)"></div></div>
+          <div class="card"><div class="card-label">Total units sold</div><div class="card-value" [mdxCount]="number(k.units)"></div></div>
+          <div class="card"><div class="card-label">Avg order</div><div class="card-value" [mdxCount]="money(k.aov, 0)"></div></div>
+        </section>
+      }
       <div class="tt">
+        @if (!modern()) {
         <section class="tt-card tt-picker">
           <div class="tt-chips" role="group" aria-label="Months to compare">
             @for (m of months(); track m.monthKey) {
@@ -65,9 +109,10 @@ const METRICS: { key: Metric; label: string }[] = [
             }
           </div>
         </section>
+        }
         @if (columns().length === 1) { <p class="tt-hint">Select another month to compare it with {{ columns()[0].label }}.</p> }
 
-        <section class="tt-cards">
+        <section class="tt-cards" [attr.data-n]="columns().length" #ttCards>
           @for (m of columns(); track m.monthKey; let i = $index) {
             <div class="tt-card tt-month" [class.on]="m.monthKey === litMonth()" [class.part]="m.partial" (mouseenter)="hover.set(m.monthKey)" (mouseleave)="hover.set('')">
               <div class="tt-mh">
@@ -75,7 +120,7 @@ const METRICS: { key: Metric; label: string }[] = [
                 <b class="tt-fit">{{ m.label }}</b>
                 <span class="tt-range" [class.part]="m.partial" [attr.title]="rangeText(m)"><i aria-hidden="true"></i>{{ rangeShort(m) }}</span>
               </div>
-              <div class="tt-value">{{ format(m[metric()]) }}</div>
+              <div class="tt-value" [mdxCount]="format(m[metric()])"></div>
               <div class="tt-delta">
                 @if (i > 0) {
                   <span class="tt-pill" [ngClass]="pillClass(monthChange(i), false)">{{ pillText(monthChange(i), false) }}</span><span class="tt-fit">vs {{ shortMonth(columns()[i - 1].monthKey) }}</span>
@@ -94,6 +139,45 @@ const METRICS: { key: Metric; label: string }[] = [
         </section>
 
         @if (columns().length) {
+          @if (modern()) {
+          <section class="tt-card tt-chart" aria-labelledby="mcChart">
+            <div class="tt-head"><h2 id="mcChart">{{ metricLabel() }} by month</h2></div>
+            @if (plot(); as c) {
+              <div class="md-plot mdx-trend">
+                <div class="md-yaxis" aria-hidden="true">@for (t of c.ticks; track $index) { <span [style.top.%]="t.pos">{{ format(t.value) }}</span> }</div>
+                <div class="md-plot-main">
+                  <div class="md-plot-area" (mouseleave)="hover.set('')">
+                    <svg viewBox="0 0 640 200" preserveAspectRatio="none" role="img" [attr.aria-label]="chartLabel()">
+                      <defs><linearGradient id="mdfade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8F8BD3" stop-opacity=".28"/><stop offset="1" stop-color="#8F8BD3" stop-opacity="0"/></linearGradient></defs>
+                      <path class="md-grid" d="M0 5H640M0 52.5H640M0 100H640M0 147.5H640M0 195H640"/>
+                      @for (k of [c.key]; track k) {
+                        <g class="md-draw">
+                          @if (c.fill) { <path class="md-fill" [attr.d]="c.fill" fill="url(#mdfade)"/> }
+                          <path class="md-l1" [attr.d]="c.cur"/>
+                        </g>
+                      }
+                      @if (c.hover; as h) { <path class="md-guide" [attr.d]="'M' + h.x + ' ' + h.y + 'V195'"/> }
+                    </svg>
+                    @if (c.hover; as h) {
+                      <span class="md-dot" [style.left.%]="h.xp" [style.top.%]="h.yp"></span>
+                      <div class="md-tip" [class.right]="h.xp < 40" [style.left.%]="h.xp">
+                        <div class="md-tip-m">{{ h.label }}</div>
+                        <div class="md-tip-v"><i></i>{{ format(h.value) }} <small>{{ h.year }}</small></div>
+                      </div>
+                    }
+                    <div class="md-hit" [style.grid-template-columns]="'repeat(' + c.n + ', 1fr)'">
+                      @for (m of columns(); track m.monthKey) { <span (mouseenter)="hover.set(m.monthKey)"></span> }
+                    </div>
+                  </div>
+                  <div class="md-xaxis" aria-hidden="true" [style.grid-template-columns]="'repeat(' + c.n + ', minmax(0, 1fr))'" [style.margin-left.%]="c.n > 1 ? -50 / (c.n - 1) : 0" [style.width.%]="c.n > 1 ? (100 * c.n) / (c.n - 1) : 100">
+                    @for (m of columns(); track m.monthKey) { <span>{{ shortMonth(m.monthKey).split(' ')[0] }}</span> }
+                  </div>
+                </div>
+              </div>
+            }
+            @if (hasPartial() && !modern()) { <p class="tt-foot">Partial months: the uploaded orders don't cover every day of that month, so compare them with care.</p> }
+          </section>
+          } @else {
           <section class="tt-card tt-chart" aria-labelledby="mcChart">
             <div class="tt-head"><h2 id="mcChart">{{ metricLabel() }} by month</h2></div>
             <div class="tt-plot">
@@ -120,12 +204,13 @@ const METRICS: { key: Metric; label: string }[] = [
                 </div>
               </div>
             </div>
-            @if (hasPartial()) { <p class="tt-foot">Dashed: partial month. The uploaded orders don't cover every day of that month, so compare it with care.</p> }
+            @if (hasPartial() && !modern()) { <p class="tt-foot">Dashed: partial month. The uploaded orders don't cover every day of that month, so compare it with care.</p> }
           </section>
+          }
 
           <section class="tt-card tt-table">
             <div class="tt-head"><h2>Cities</h2></div>
-            <p class="tt-cap">{{ metricLabel() }} in each city. {{ changeCaption() }}</p>
+            @if (!modern()) { <p class="tt-cap">{{ metricLabel() }} in each city. {{ changeCaption() }}</p> }
             <div class="tt-tw">
               <table>
                 <thead><tr>
@@ -148,7 +233,7 @@ const METRICS: { key: Metric; label: string }[] = [
 
           <section class="tt-card tt-table">
             <div class="tt-head"><h2>Products</h2></div>
-            <p class="tt-cap">{{ metricLabel() }} for each product. {{ changeCaption() }}</p>
+            @if (!modern()) { <p class="tt-cap">{{ metricLabel() }} for each product. {{ changeCaption() }}</p> }
             <div class="tt-tw">
               <table>
                 <thead><tr>
@@ -206,6 +291,14 @@ export class MonthlyPageComponent {
   readonly citySort = signal<{ key: SortKey; asc: boolean }>({ key: 'last', asc: false });
   readonly productSort = signal<{ key: SortKey; asc: boolean }>({ key: 'last', asc: false });
   readonly metricOptions = METRICS;
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  /** Modern: the "Months to compare" popover under the calendar icon. */
+  readonly calOpen = signal(false);
+  readonly segPill = signal({ left: 4, width: 0 });
+  private readonly measureSeg = viewChild<ElementRef<HTMLElement>>('measureSeg');
+  private readonly ttCards = viewChild<ElementRef<HTMLElement>>('ttCards');
+  private readonly flip = new FlipGrid();
+  private flipPending = false;
   readonly money = money;
   readonly number = number;
   private requestId = 0;
@@ -213,6 +306,41 @@ export class MonthlyPageComponent {
   readonly columns = computed<SalesMonthColumn[]>(() => this.comparison()?.months ?? []);
   readonly metricLabel = computed(() => METRICS.find((m) => m.key === this.metric())?.label ?? 'Revenue');
   readonly hasPartial = computed(() => this.columns().some((m) => m.partial));
+  /** Modern: the 4 cards over the months on (their totals; average order = revenue / orders). */
+  readonly kpis = computed(() => {
+    const cols = this.columns();
+    if (!cols.length) return null;
+    const revenue = cols.reduce((s, m) => s + m.revenue, 0), orders = cols.reduce((s, m) => s + m.orderCount, 0), units = cols.reduce((s, m) => s + m.units, 0);
+    const first = this.shortMonth(cols[0].monthKey).split(' ')[0], last = this.shortMonth(cols[cols.length - 1].monthKey).split(' ')[0];
+    return { range: cols.length === 1 ? first : `${first}–${last}`, revenue, orders, units, aov: orders ? revenue / orders : 0 };
+  });
+  /** Modern: the "{measure} by month" line chart, drawn like the Overview revenue chart (smooth line, fade, dashed grid). */
+  readonly plot = computed(() => {
+    const cols = this.columns(), metric = this.metric(), n = cols.length;
+    if (!n) return null;
+    const max = Math.max(1, ...cols.map((m) => m[metric]));
+    const mag = Math.pow(10, Math.floor(Math.log10(max / 4)));
+    const step = [1, 2, 2.5, 5, 10].map((s) => s * mag).find((s) => s * 4 >= max) ?? 10 * mag;
+    const top = step * 4;
+    const X = (i: number) => (n === 1 ? 320 : (640 * i) / (n - 1));
+    const Y = (v: number) => 5 + 190 * (1 - v / top);
+    const pts = cols.map((m, i) => ({ x: X(i), y: Y(m[metric]) }));
+    const cur = pts.reduce((d, q, i) => {
+      if (i === 0) return `M${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+      const p = pts[i - 1], mx = ((p.x + q.x) / 2).toFixed(1);
+      return `${d}C${mx} ${p.y.toFixed(1)} ${mx} ${q.y.toFixed(1)} ${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+    }, '');
+    const hk = this.hover();
+    let hi = cols.findIndex((m) => m.monthKey === hk);
+    if (hi < 0) hi = n - 1;
+    const hm = cols[hi];
+    return {
+      key: metric + ':' + cols.map((m) => m.monthKey).join(','), n, cur,
+      fill: n > 1 ? `${cur}L${X(n - 1).toFixed(1)} 200L0 200Z` : '',
+      ticks: [4, 3, 2, 1, 0].map((k) => ({ value: (top * k) / 4, pos: ((5 + 190 * (1 - k / 4)) / 200) * 100 })),
+      hover: { x: pts[hi].x.toFixed(1), y: pts[hi].y.toFixed(1), xp: (pts[hi].x / 640) * 100, yp: (pts[hi].y / 200) * 100, label: hm.label.split(' ')[0], value: hm[metric], year: Number(hm.monthKey.slice(0, 4)) },
+    };
+  });
   readonly chartMax = computed(() => Math.max(0, ...this.columns().map((m) => m[this.metric()])));
   readonly litMonth = computed(() => {
     const cols = this.columns();
@@ -262,6 +390,26 @@ export class MonthlyPageComponent {
       const brand = this.ui.focusedBrand();
       untracked(() => void this.loadMonths(brand, false));
     });
+    // Modern: month cards on the symmetric grid, gliding to their new place after a month is ticked on or off
+    afterRenderEffect(() => {
+      this.columns();
+      if (!this.modern()) return;
+      const box = this.ttCards()?.nativeElement;
+      if (this.flipPending) { this.flipPending = false; this.flip.play(box); } else applySymRows(box);
+    });
+    // Modern: the measure pill sits under the picked tab
+    afterRenderEffect(() => {
+      this.metric();
+      const seg = this.measureSeg()?.nativeElement;
+      const on = seg?.querySelector<HTMLElement>('button.on');
+      if (on) this.segPill.set({ left: on.offsetLeft, width: on.offsetWidth });
+    });
+  }
+
+  /** A click outside the months popover closes it. */
+  @HostListener('document:click', ['$event'])
+  closeCal(event: Event) {
+    if (this.calOpen() && !(event.target as HTMLElement | null)?.closest('.mdx-mcal')) this.calOpen.set(false);
   }
 
   isAdmin() { return this.auth.can('upload'); }
@@ -271,6 +419,7 @@ export class MonthlyPageComponent {
     const current = this.selected();
     const next = current.includes(monthKey) ? current.filter((k) => k !== monthKey) : [...current, monthKey].sort();
     if (!next.length) return; // keep at least one month selected
+    if (this.modern()) { this.flip.capture(this.ttCards()?.nativeElement); this.flipPending = true; }
     this.selected.set(next);
     void this.refreshComparison();
   }
@@ -490,4 +639,4 @@ export class MonthlyPageComponent {
 
   private setStatus(value: string, type: 'success' | 'error' | '') { this.status.set(value); this.statusType.set(type); }
   private message(error: unknown) { return error instanceof Error ? error.message : 'The request failed.'; }
-}
+}

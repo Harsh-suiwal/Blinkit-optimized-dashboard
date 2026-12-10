@@ -2,6 +2,7 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
+import { UiStateService } from '../core/ui-state.service';
 import { AdminUser, BrandPages, PAGE_KEYS, PageKey, PermKey as RolePermKey, RoleOption } from '../core/models';
 
 type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers';
@@ -87,8 +88,8 @@ const CUSTOM_COLORS = ['#F2A0B4', '#B8C4CC', '#F5B38A', '#9ED8D2', '#D7C27A'];
     <header class="topbar">
       <div class="topbar-left">
         <div>
-          <h1>Users &amp; access</h1>
-          <span class="muted">Who can sign in, what each role may do, and which brands each person sees.</span>
+          <h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Users &amp; access</span></span> } @else { Users &amp; access }</h1>
+          @if (!modern()) { <span class="muted">Who can sign in, what each role may do, and which brands each person sees.</span> }
         </div>
       </div>
       <button type="button" class="up-btn up-pri" (click)="openNew()">
@@ -96,8 +97,11 @@ const CUSTOM_COLORS = ['#F2A0B4', '#B8C4CC', '#F5B38A', '#9ED8D2', '#D7C27A'];
       </button>
     </header>
 
+    @if (modern()) {
+      <section class="cards mdx-kpis"><div class="card" [title]="stats().active + ' active · ' + stats().off + ' deactivated'"><div class="card-label">People</div><div class="card-value">{{ stats().people }}</div></div><div class="card" [title]="stats().builtIn + ' built-in · ' + stats().custom + ' custom'"><div class="card-label">Roles</div><div class="card-value">{{ stats().roles }}</div></div><div class="card" [title]="stats().unassigned + ' with nobody assigned'"><div class="card-label">Brands</div><div class="card-value">{{ stats().brands }}</div></div><div class="card"><div class="card-label">Can manage users</div><div class="card-value">{{ stats().admins }}</div></div></section>
+    }
     <section class="up">
-      <div class="up-stats">
+      <div class="up-stats" [hidden]="modern()">
         <div class="up-card up-stat">
           <span class="up-tile" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.6c2.3.2 4 1.8 4.6 4.4"/></svg></span>
           <div class="up-min"><div class="up-n">{{ stats().people }}</div><div class="up-l fit-line"><b>{{ stats().active }} active</b> · {{ stats().off }} deactivated</div></div>
@@ -383,6 +387,8 @@ const CUSTOM_COLORS = ['#F2A0B4', '#B8C4CC', '#F5B38A', '#9ED8D2', '#D7C27A'];
 })
 export class UsersPageComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
+  private readonly ui = inject(UiStateService);
+  readonly modern = computed(() => this.ui.look() === 'modern');
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly users = signal<AdminUser[]>([]);

@@ -56,17 +56,110 @@ function readHiddenFeeders(): string[] {
   } catch { return []; }
 }
 
+/** Modern status wheel colours. */
+const STATUS_COLORS: Record<string, string> = {
+  urgent: '#D9531E', now: '#E8A317', awaiting: '#F08A4B', out: '#D64545', covered: '#6E6AC0', healthy: '#2E9E6A', nosales: '#A3A3AE',
+};
+const WHEEL_ORDER = ['urgent', 'now', 'awaiting', 'out', 'covered', 'healthy', 'nosales'];
+interface WheelSeg { key: string; label: string; count: number; color: string; d: string; tx: number; ty: number; dx: number; dy: number; big: boolean; }
+
+/** One donut slice per stock status (outer radius 100, inner 60), sized by its row count, with a small gap between slices. */
+function statusWheel(rows: ProductRow[]): { segs: WheelSeg[] } {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const row of rows) {
+    const h = row.stockHealth;
+    if (!h) continue;
+    const e = counts.get(h.key) ?? { label: STATUS_LABELS[h.key] ?? h.label, count: 0 };
+    e.count += 1;
+    counts.set(h.key, e);
+  }
+  const keys = [...WHEEL_ORDER.filter((k) => counts.has(k)), ...[...counts.keys()].filter((k) => !WHEEL_ORDER.includes(k))];
+  const total = keys.reduce((sum, k) => sum + counts.get(k)!.count, 0);
+  if (!total) return { segs: [] };
+  const R = 100, r = 60, pad = keys.length > 1 ? 0.8 : 0;
+  const pt = (rad: number, deg: number) => { const a = ((deg - 90) * Math.PI) / 180; return [rad * Math.cos(a), rad * Math.sin(a)]; };
+  const f = (n: number) => n.toFixed(2);
+  let at = 0;
+  const segs = keys.map((key) => {
+    const { label, count } = counts.get(key)!;
+    const sweep = (count / total) * 360;
+    const a0 = at + pad, a1 = Math.max(a0 + 0.1, at + sweep - pad), mid = (a0 + a1) / 2;
+    at += sweep;
+    const big = a1 - a0 > 180 ? 1 : 0;
+    let d: string;
+    if (keys.length === 1) {
+      d = `M0 -${R}A${R} ${R} 0 1 1 -0.01 -${R}ZM0 -${r}A${r} ${r} 0 1 0 0.01 -${r}Z`;
+    } else {
+      const [ox0, oy0] = pt(R, a0), [ox1, oy1] = pt(R, a1), [ix1, iy1] = pt(r, a1), [ix0, iy0] = pt(r, a0);
+      d = `M${f(ox0)} ${f(oy0)}A${R} ${R} 0 ${big} 1 ${f(ox1)} ${f(oy1)}L${f(ix1)} ${f(iy1)}A${r} ${r} 0 ${big} 0 ${f(ix0)} ${f(iy0)}Z`;
+    }
+    const [tx, ty] = pt(80, mid), [ux, uy] = pt(7, mid);
+    return { key, label, count, color: STATUS_COLORS[key] ?? '#A3A3AE', d, tx: +f(tx), ty: +f(ty), dx: +f(ux), dy: +f(uy), big: a1 - a0 >= 14 };
+  });
+  return { segs };
+}
+
 @Component({
   selector: 'app-inventory-page',
   imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent],
   template: `
     <header class="topbar topbar-static">
-      <div class="topbar-left"><div><h1>Stock</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Stock</span></span> } @else { Stock }</h1>@if (!modern()) { <span class="muted">{{ lastUpdated() }}</span> }</div>
+        @if (modern() && !noBrandData()) {
+          <input id="searchBox" data-mdx="hsearch" type="search" aria-label="Search products and warehouses" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search">
+          @if (wheel().segs.length) {
+            <!-- Status filter: a pie pill; hover or click opens a wheel, one slice per status. Picking a slice filters the table. -->
+            <div class="mdx-pie" [class.open]="pieOpen()" [class.shut]="pieShut()" [class.picked]="!!statusFilter()" [style.--c]="pickedColor()" (mouseleave)="pieShut.set(false); pieHover.set('')">
+              <button type="button" class="mdx-pie-btn" aria-haspopup="true" [attr.aria-expanded]="pieOpen()" aria-label="Filter by status" (click)="pieOpen.set(!pieOpen())">
+                <svg class="mdx-pie-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-6.8a2 2 0 0 1 -2 -2v-7a.9 .9 0 0 0 -1 -.8"/><path d="M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a1 1 0 0 1 -1 -1v-4.5"/></svg>
+                <i class="mdx-pie-dot"></i><span class="mdx-pie-txt">{{ pickedLabel() }}</span><span class="mdx-pie-n">{{ statusRows().length }}</span>
+                <svg class="mdx-pie-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+              </button>
+              <div class="mdx-pie-pop" role="group" aria-label="Filter by status">
+                <svg viewBox="-112 -112 224 224" class="mdx-wheel" [class.filtered]="!!statusFilter()">
+                  @for (g of wheel().segs; track g.key) {
+                    <g class="mdx-seg" [class.on]="statusFilter() === g.key" role="button" tabindex="0" [attr.aria-label]="g.label + ', ' + g.count" [style.--dx.px]="g.dx" [style.--dy.px]="g.dy"
+                       (click)="pickStatus(g.key)" (keydown.enter)="pickStatus(g.key)" (mouseenter)="pieHover.set(g.key)" (mouseleave)="pieHover.set('')">
+                      <title>{{ g.label }}: {{ g.count }}</title>
+                      <path [attr.d]="g.d" [attr.fill]="g.color"></path>
+                      @if (g.big) { <text [attr.x]="g.tx" [attr.y]="g.ty" text-anchor="middle" dominant-baseline="central">{{ g.count }}</text> }
+                    </g>
+                  }
+                  <g class="mdx-all" role="button" tabindex="0" [attr.aria-label]="'All statuses, ' + searchedRows().length" (click)="pickStatus('')" (keydown.enter)="pickStatus('')">
+                    <circle r="54"></circle>
+                  </g>
+                  @if (wheelLabel(); as lab) {
+                    <g class="mdx-lab lab-all"><text y="-6" class="mdx-lab-n">{{ lab.n }}</text><text y="18" class="mdx-lab-t">{{ lab.t }}</text></g>
+                  }
+                </svg>
+              </div>
+            </div>
+          }
+        }
+      </div>
       <div class="topbar-right">
+        @if (modern()) {
+          @if (!noBrandData() && feederNames().length) {
+            <div class="md-fstrip" role="group" aria-label="Filters">
+              <label class="md-fic" [class.set]="!!onlyFeeder()" [title]="onlyFeeder() ? 'Feeder: ' + onlyFeeder() : 'Feeders: ' + shownFeederCount() + ' of ' + feederNames().length">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7 -6.2 -7 -11a7 7 0 0 1 14 0c0 4.8 -7 11 -7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                @if (onlyFeeder()) { <span class="md-fval">{{ onlyFeeder() }}</span> }
+                <select aria-label="Feeders" (change)="pickFeeder($event)">
+                  <option value="" [selected]="!onlyFeeder()">{{ shownFeederCount() === feederNames().length ? 'All feeders (' + feederNames().length + ')' : 'All feeders (' + shownFeederCount() + ' of ' + feederNames().length + ' shown)' }}</option>
+                  @for (name of feederNames(); track name) { <option [value]="name" [selected]="name === onlyFeeder()">{{ name }}</option> }
+                </select>
+              </label>
+            </div>
+          }
+          @if (canUpload()) { <app-upload-box label="Upload Inventory" accept=".xlsx" [run]="uploadRun" /> }
+          @if (isAdmin()) { <button type="button" class="md-ibtn" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
+          @if (!ui.presenting()) { <button type="button" class="md-blackbtn mdx-icondl" title="Get sheet" aria-label="Get sheet" (click)="download('/api/export')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
+        } @else {
         @if (canUpload()) { <app-upload-box label="Upload Inventory" accept=".xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="download('/api/export')">Get Sheet</button> }
         <button class="secondary-btn full-report-btn" (click)="download('/api/export-all')">📊 Full Report</button>
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
+        }
       </div>
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
@@ -78,9 +171,9 @@ function readHiddenFeeders(): string[] {
       <section class="brand-bar"><app-brand-filter unit="units" [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
     }
 
-    <section class="cards">
+    <section class="cards" [class.mdx-kpis]="modern()">
       <div class="card"><div class="card-label">Units Sold (30 days)</div><div class="card-value">{{ summary().totalUnitsSold30 }}</div></div>
-      <div class="card"><div class="card-label">Total Stock Available</div><div class="card-value">{{ summary().totalStock }}</div></div>
+      <div class="card"><div class="card-label">{{ modern() ? 'Stock' : 'Total Stock Available' }}</div><div class="card-value">{{ summary().totalStock }}</div></div>
       <div class="card card-hover-list" [attr.tabindex]="productList().length ? 0 : null">
         <div class="card-label">Products @if (productList().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ summary().productCount }}</div>
         @if (productList().length) {
@@ -98,7 +191,7 @@ function readHiddenFeeders(): string[] {
         }
       </div>
       <div class="card card-hover-list" [attr.tabindex]="urgentProducts().length ? 0 : null">
-        <div class="card-label">Products Needing Urgent Action @if (urgentProducts().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ summary().lowOrOutCount }}</div>
+        <div class="card-label">{{ modern() ? 'Attention needed' : 'Products Needing Urgent Action' }} @if (urgentProducts().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ summary().lowOrOutCount }}</div>
         @if (urgentProducts().length) {
           <div class="card-popover" role="tooltip">
             <div class="card-popover-body">
@@ -115,6 +208,7 @@ function readHiddenFeeders(): string[] {
       </div>
     </section>
 
+    @if (!modern()) {
     <section class="controls stock-controls">
       <input id="searchBox" type="search" aria-label="Search products and warehouses" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search product or warehouse...">
       <div class="feeder-picker">
@@ -134,7 +228,8 @@ function readHiddenFeeders(): string[] {
       </div>
       @if (hiddenFeederCount()) { <span class="muted">{{ hiddenFeederCount() }} hidden</span> }
     </section>
-    @if (statusOptions().length) {
+    }
+    @if (statusOptions().length && !modern()) {
       <section class="controls status-filter" role="group" aria-label="Filter by status">
         <button type="button" class="status-chip status-chip-all" [class.active]="!statusFilter()" [attr.aria-pressed]="!statusFilter()" (click)="statusFilter.set('')">All <span class="status-chip-count">{{ searchedRows().length }}</span></button>
         @for (option of statusOptions(); track option.key) {
@@ -332,6 +427,25 @@ export class InventoryPageComponent implements OnInit {
   readonly tableWidth = computed(() => { const widths = this.colPx(); return widths ? widths.reduce((sum, w) => sum + w, 0) + 4 : null; }); // + the 2px outer frame on each side
   private resize: { pointerId: number; index: number; startX: number; startWidth: number } | null = null;
   readonly hiddenFeederCount = computed(() => this.feederNames().filter((name) => this.hiddenFeeders().includes(name)).length);
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  /** Modern feeder pin: the one feeder shown when all others are switched off, else ''. */
+  readonly onlyFeeder = computed(() => {
+    const shown = this.feederNames().filter((name) => !this.hiddenFeeders().includes(name));
+    return shown.length === 1 && this.feederNames().length > 1 ? shown[0] : '';
+  });
+  /** Modern status wheel: open by click (hover also opens it); shut keeps it closed right after a pick until the pointer leaves. */
+  readonly pieOpen = signal(false);
+  readonly pieShut = signal(false);
+  readonly pieHover = signal('');
+  readonly wheel = computed(() => statusWheel(this.searchedRows()));
+  readonly pickedLabel = computed(() => (this.statusFilter() ? STATUS_LABELS[this.statusFilter()] ?? this.statusFilter() : 'All'));
+  readonly pickedColor = computed(() => STATUS_COLORS[this.statusFilter()] ?? '#17171C');
+  /** The wheel's centre: the hovered slice, else the picked one, else everything. */
+  readonly wheelLabel = computed(() => {
+    const key = this.pieHover() || this.statusFilter();
+    const seg = this.wheel().segs.find((g) => g.key === key);
+    return seg ? { n: seg.count, t: seg.label } : { n: this.searchedRows().length, t: 'All products' };
+  });
   readonly shownFeederCount = computed(() => this.feederNames().length - this.hiddenFeederCount());
   readonly sortKey = signal<keyof ProductRow | null>(null);
   readonly sortAsc = signal(true);
@@ -380,6 +494,19 @@ export class InventoryPageComponent implements OnInit {
   isFeederHidden(name: string) { return this.hiddenFeeders().includes(name); }
   toggleFeeder(name: string) { this.saveHiddenFeeders(this.isFeederHidden(name) ? this.hiddenFeeders().filter((n) => n !== name) : [...this.hiddenFeeders(), name]); }
   /** Shows every feeder in view (feeders hidden under another brand stay hidden). */
+  /** Modern: pick one slice (or '' for all); the wheel closes until the pointer leaves the pill. */
+  pickStatus(key: string) {
+    this.statusFilter.set(key);
+    this.pieOpen.set(false);
+    this.pieShut.set(true);
+  }
+  /** Modern feeder pin: one feeder, or '' for all of them. */
+  pickFeeder(event: Event) {
+    const name = (event.target as HTMLSelectElement).value;
+    const inView = this.feederNames();
+    const others = this.hiddenFeeders().filter((n) => !inView.includes(n));
+    this.saveHiddenFeeders(name ? [...others, ...inView.filter((n) => n !== name)] : others);
+  }
   showAllFeeders() { const inView = new Set(this.feederNames()); this.saveHiddenFeeders(this.hiddenFeeders().filter((n) => !inView.has(n))); }
   hideAllFeeders() { this.saveHiddenFeeders(Array.from(new Set([...this.hiddenFeeders(), ...this.feederNames()]))); }
   private saveHiddenFeeders(names: string[]) {
@@ -630,4 +757,4 @@ export class InventoryPageComponent implements OnInit {
   private setStatus(value: string, type: 'success' | 'error' | '') { this.status.set(value); this.statusType.set(type); }
   private message(error: unknown) { return error instanceof Error ? error.message : 'The request failed.'; }
   private isTyping(target: EventTarget | null) { const tag = (target as HTMLElement | null)?.tagName; return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'; }
-}
+}

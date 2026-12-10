@@ -1,4 +1,6 @@
-import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, ElementRef, HostListener, Injector, TemplateRef, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { FlipGrid, applySymRows } from '../core/md-grid';
+import { NgTemplateOutlet } from '@angular/common';
 import { ApiService } from '../core/api.service';
 import { money, number } from '../core/formatters';
 import { ProductMonthBrandRow, ProductMonthDetail, ProductMonthRow } from '../core/models';
@@ -15,10 +17,58 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
  */
 @Component({
   selector: 'app-product-months',
+  imports: [NgTemplateOutlet],
   template: `
+    <!-- Modern: the search and the filter icons are drawn in the Sales title row (see SalesPageComponent) -->
+    <ng-template #mdSearch>
+      <input id="pmSearch" data-mdx="hsearch" type="search" aria-label="Search products" placeholder="Search" [value]="query()" (input)="onSearch($event)" (focus)="menuOpen.set(true)">
+    </ng-template>
+    <ng-template #mdStrip>
+      <div class="md-fstrip" role="group" aria-label="Filters">
+        @if (allMonths().length) {
+          <div class="mdx-mcal" [class.open]="calOpen()">
+            <button type="button" class="md-fic mdx-mcal-btn" title="Months to show" aria-haspopup="true" [attr.aria-expanded]="calOpen()" (click)="calOpen.set(!calOpen())">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg>
+              <i class="mdx-badge" aria-hidden="true">{{ selected().length }}</i>
+            </button>
+            <div class="mdx-mcal-pop" role="dialog" aria-label="Months to show">
+              <div class="mdx-mcal-h">Months to show</div>
+              <div class="month-chips" role="group" aria-label="Months to show">
+                @for (m of allMonths(); track m.monthKey) {
+                  <button type="button" class="month-chip" [class.active]="isSelected(m.monthKey)" [attr.aria-pressed]="isSelected(m.monthKey)" (click)="toggleMonth(m.monthKey)">{{ shortMonth(m.monthKey) }}{{ m.partial ? '*' : '' }}</button>
+                }
+              </div>
+            </div>
+          </div>
+        }
+        <div class="feeder-picker pm-picker mdx-pmpick">
+          <button type="button" class="md-fic mdx-prodic" [class.set]="picked().length > 0" [attr.aria-expanded]="menuOpen()" [title]="'Product: ' + pickedLabel()" aria-label="Products to show" (click)="menuOpen.set(!menuOpen())">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>
+            @if (picked().length > 1) { <i class="mdx-badge" aria-hidden="true">{{ picked().length }}</i> }
+          </button>
+          @if (menuOpen()) { <ng-container [ngTemplateOutlet]="pmMenu" /> }
+        </div>
+      </div>
+    </ng-template>
+    <ng-template #pmMenu>
+      <div class="feeder-menu pm-menu" role="group" aria-label="Products to show">
+        @if (filteredNames().length) {
+          <label class="feeder-option pm-all"><input type="checkbox" [checked]="allShownPicked()" [indeterminate]="someShownPicked() && !allShownPicked()" (change)="toggleAllShown()"><span>{{ query().trim() ? 'All ' + filteredNames().length + ' matching products' : 'All products' }}</span></label>
+          @for (name of filteredNames(); track name) {
+            <div class="pm-row">
+              <label class="feeder-option"><input type="checkbox" [checked]="isPicked(name)" (change)="togglePick(name)"><span [title]="name">{{ name }}</span></label>
+              <button type="button" class="pm-only" title="Show only this product" (click)="pickOnly(name)">Only</button>
+            </div>
+          }
+        } @else {
+          <p class="muted pm-none">No product matches "{{ query() }}".</p>
+        }
+      </div>
+    </ng-template>
     @if (!brand()) {
       <p class="muted brand-note">Pick a brand to see its products by month</p>
     } @else {
+      @if (!modern()) {
       <section class="controls product-months-controls">
         <label class="filter-label" for="pmSearch">Product</label>
         <input id="pmSearch" class="styled-select" type="search" aria-label="Search products" placeholder="Search a product, e.g. Stainless Spoon" [value]="query()" (input)="onSearch($event)" (focus)="menuOpen.set(true)">
@@ -43,6 +93,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
         </div>
         <span class="muted">{{ picked().length }} of {{ names().length }} products ticked</span>
       </section>
+      }
       @if (error()) { <p class="muted brand-note">{{ error() }}</p> }
       @if (names().length && !picked().length) { <p class="muted brand-note">Tick at least one product to see it month by month.</p> }
       @if (detail(); as d) {
@@ -52,6 +103,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
             <p class="muted">{{ d.product }} {{ isSet() ? 'have' : 'has' }} no sales in the uploaded monthly reports.</p>
           </section>
         } @else {
+          @if (!modern()) {
           <section class="controls month-controls">
             <div class="month-chips" role="group" aria-label="Months to show">
               @for (m of allMonths(); track m.monthKey) {
@@ -59,12 +111,13 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
               }
             </div>
           </section>
-          @if (wins().length) {
+          }
+          @if (wins().length && !modern()) {
             <section class="wins-strip" aria-label="Highlights">
               @for (w of wins(); track w.key) { <span class="win-item">{{ w.text }}</span> }
             </section>
           }
-          <section class="cards month-cards" aria-label="Revenue by month">
+          <section class="cards month-cards" aria-label="Revenue by month" [attr.data-n]="columns().length" #monthCards>
             @for (m of columns(); track m.monthKey; let i = $index) {
               <div class="card month-card month-card-pick" role="button" tabindex="0" [class.picked]="m.monthKey === cityMonthKey()" [attr.aria-pressed]="m.monthKey === cityMonthKey()" (click)="cityMonth.set(m.monthKey)" (keydown.enter)="cityMonth.set(m.monthKey)">
                 <div class="card-label">{{ m.label }}@if (m.partial) { <span class="badge-partial">Partial month</span> }</div>
@@ -185,6 +238,14 @@ export class ProductMonthsComponent {
   private readonly api = inject(ApiService);
   readonly ui = inject(UiStateService);
   readonly brand = computed(() => this.ui.focusedBrand());
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  /** Modern: the "Months to show" popover under the calendar icon. */
+  readonly calOpen = signal(false);
+  readonly headSearch = viewChild.required<TemplateRef<unknown>>('mdSearch');
+  readonly headStrip = viewChild.required<TemplateRef<unknown>>('mdStrip');
+  private readonly monthCards = viewChild<ElementRef<HTMLElement>>('monthCards');
+  private readonly injector = inject(Injector);
+  private readonly flip = new FlipGrid();
   readonly names = signal<string[]>([]);
   readonly query = signal('');
   /** The ticked product names (their order does not matter). */
@@ -263,6 +324,11 @@ export class ProductMonthsComponent {
       const brand = this.ui.focusedBrand();
       untracked(() => void this.loadNames(brand));
     });
+    // Modern: month cards on the symmetric grid (one line up to 5; 7 = 1+3+3, 8 = 3+2+3 ...)
+    afterRenderEffect(() => {
+      this.columns();
+      if (this.modern()) applySymRows(this.monthCards()?.nativeElement);
+    });
   }
 
   isSelected(monthKey: string) { return this.selected().includes(monthKey); }
@@ -272,7 +338,9 @@ export class ProductMonthsComponent {
     const next = current.includes(monthKey) ? current.filter((k) => k !== monthKey) : [...current, monthKey];
     if (!next.length) return; // keep at least one month selected
     this.monthsTouched = true;
+    if (this.modern()) this.flip.capture(this.monthCards()?.nativeElement);
     this.selected.set(next);
+    if (this.modern()) afterNextRender(() => this.flip.play(this.monthCards()?.nativeElement), { injector: this.injector });
   }
 
   onSearch(event: Event) { this.query.set((event.target as HTMLInputElement).value); this.menuOpen.set(true); }
@@ -303,9 +371,10 @@ export class ProductMonthsComponent {
   closeMenu(event: Event) {
     const target = event.target as HTMLElement | null;
     if (this.menuOpen() && !target?.closest('.pm-picker, #pmSearch')) this.menuOpen.set(false);
+    if (this.calOpen() && !target?.closest('.mdx-mcal')) this.calOpen.set(false);
   }
   @HostListener('document:keydown.escape')
-  closeMenuOnEscape() { this.menuOpen.set(false); }
+  closeMenuOnEscape() { this.menuOpen.set(false); this.calOpen.set(false); }
 
   changeLabel(index: number) { return changeText(monthChange(this.columns(), index)); }
   changeUp(index: number) {

@@ -9639,3 +9639,321 @@ html[data-skin="modern"][data-look][data-theme] table:is(#feederCityTotals, #fee
 html[data-skin="modern"][data-look][data-theme] table:is(#feederCityTotals, #feederProductTable, #cityTable, #productCityTable, #productListTable, #productMonthsTable, #productMonthCityTable, #productMonthsBrandTable)[id][id] tbody tr:nth-child(even) { background: none; }
 html[data-skin="modern"][data-look][data-theme] table#cityTable[id][id] tbody td:first-child { color: var(--md-dim); font-size: 13px; }
 html[data-skin="modern"][data-look][data-theme] table#productListTable[id] tbody td:nth-child(3) { color: var(--md-dim); font-weight: 500; }
+
+/* ===== Modern board edits (Dec 2026): everything designed on the Dashboard board, Modern look only (mdx- prefix) ===== */
+
+
+
+/* month cards sit in one line up to 5; 6 or more split into two even rows (6 = 3 + 3, 7 = 4 + 3 centred, 8 = 4 + 4,
+   10 = 5 + 5, 12 = 6 + 6). Cards glide to their new place when months are ticked on or off. */
+html[data-skin="modern"] app-sales-page .month-cards{display:flex !important;flex-wrap:wrap;justify-content:center;gap:14px !important}
+html[data-skin="modern"] app-sales-page .month-cards>.month-card{flex:1 1 0;min-width:0;box-sizing:border-box;transition:flex-basis .45s cubic-bezier(.3,.7,.2,1),flex-grow .45s cubic-bezier(.3,.7,.2,1)}
+
+
+
+
+html[data-skin="modern"] app-sales-page .month-cards>.month-card.mdx-off{display:none}
+html[data-skin="modern"] app-sales-page .month-cards>.month-card.mdx-in{animation:mdx-pop .42s cubic-bezier(.2,.8,.2,1) both}
+@keyframes mdx-pop{from{opacity:0;transform:scale(.94) translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){html[data-skin="modern"] app-sales-page .month-cards>.month-card{transition:none}}
+
+/* table column names read like the page title (same ink colour, semi-bold), a size up but still small */
+html[data-skin="modern"] table thead th,html[data-skin="modern"] .md-thead{color:#17171C !important;font-size:14px !important;font-weight:600 !important;letter-spacing:-.005em !important}
+
+/* month chips share the search row, one compact strip */
+html[data-skin="modern"] .product-months-controls{flex-wrap:nowrap !important;gap:12px !important}
+html[data-skin="modern"] .product-months-controls #pmSearch{flex:0 1 240px !important}
+html[data-skin="modern"] .product-months-controls .pm-picker{flex:0 1 260px !important}
+html[data-skin="modern"] .product-months-controls .month-chips{margin-left:auto;flex:0 0 auto;display:flex;flex-wrap:nowrap;gap:2px;padding:4px;background:#fff;border-radius:999px;box-shadow:0 1px 2px rgba(23,23,28,.04)}
+html[data-skin="modern"] .product-months-controls .month-chip{height:36px;padding:0 13px !important;border:0 !important;border-radius:999px !important;background:transparent !important;color:#8A8A96 !important;font-size:13px !important;font-weight:500 !important;white-space:nowrap;transition:background .2s,color .2s}
+html[data-skin="modern"] .product-months-controls .month-chip:hover{color:#17171C !important;background:#F1F0F8 !important}
+html[data-skin="modern"] .product-months-controls .month-chip.active{background:#17171C !important;color:#fff !important}
+
+/* Sales header actions as icon-only round buttons */
+.mdx-sr{position:absolute !important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html[data-skin="modern"] .md-blackbtn.mdx-icondl,html[data-skin="modern"] .upload-btn.mdx-iconup{width:48px !important;height:48px !important;min-width:0 !important;padding:0 !important;border-radius:999px !important;display:inline-flex !important;align-items:center;justify-content:center;gap:0 !important;background:#17171C !important;color:#fff !important;border:0 !important;cursor:pointer;transition:transform .15s,background .15s}
+html[data-skin="modern"] .md-blackbtn.mdx-icondl:hover,html[data-skin="modern"] .upload-btn.mdx-iconup:hover{background:#2A2A33 !important;transform:translateY(-1px)}
+html[data-skin="modern"] .md-blackbtn.mdx-icondl svg,html[data-skin="modern"] .upload-btn.mdx-iconup svg{width:20px;height:20px;margin:0 !important}
+/* breathing room between product search and picker */
+html[data-skin="modern"] .controls:has(> #productSearch){display:flex !important;align-items:center;gap:12px !important}
+html[data-skin="modern"] .controls > #productSearch{flex:0 1 320px !important;width:auto !important}
+
+/* Stock status filter = pie pill + wheel popover */
+.mdx-pie{position:relative;flex:0 0 auto}
+.mdx-pie-btn{height:44px;display:inline-flex;align-items:center;gap:8px;padding:0 14px 0 12px;border:0;border-radius:999px;background:#fff;color:#17171C;font:500 14px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 1px 2px rgba(23,23,28,.04)}
+.mdx-pie-ic{width:18px;height:18px}
+.mdx-pie-dot{display:none;width:8px;height:8px;border-radius:50%;background:var(--c,#17171C)}
+.mdx-pie.picked .mdx-pie-ic{display:none}.mdx-pie.picked .mdx-pie-dot{display:block}
+.mdx-pie-n{min-width:24px;height:22px;padding:0 7px;box-sizing:border-box;border-radius:999px;background:#ECEBF8;color:#4A4690;font:600 12px Inter,sans-serif;display:inline-flex;align-items:center;justify-content:center}
+.mdx-pie-chev{width:14px;height:14px;color:#8A8A96;transition:transform .25s}
+.mdx-pie-pop{position:absolute;top:calc(100% + 10px);left:50%;z-index:60;width:248px;height:248px;padding:12px;box-sizing:border-box;border-radius:32px;background:#fff;box-shadow:0 18px 48px rgba(23,23,28,.14),0 2px 6px rgba(23,23,28,.06);opacity:0;visibility:hidden;transform:translateX(-50%) translateY(-6px) scale(.92);transform-origin:50% 0;transition:opacity .2s,transform .28s cubic-bezier(.3,.7,.2,1),visibility 0s .28s}
+.mdx-pie-pop::before{content:"";position:absolute;left:0;right:0;top:-12px;height:12px}
+.mdx-pie:not(.shut):hover .mdx-pie-pop,.mdx-pie.open:not(.shut) .mdx-pie-pop{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0) scale(1);transition:opacity .2s,transform .32s cubic-bezier(.3,.7,.2,1)}
+.mdx-pie:not(.shut):hover .mdx-pie-chev,.mdx-pie.open:not(.shut) .mdx-pie-chev{transform:rotate(180deg)}
+.mdx-wheel{width:100%;height:100%;display:block;overflow:visible;transform:rotate(-40deg);transition:transform .5s cubic-bezier(.3,.7,.2,1)}
+.mdx-pie:not(.shut):hover .mdx-wheel,.mdx-pie.open:not(.shut) .mdx-wheel{transform:rotate(0)}
+.mdx-seg{cursor:pointer;transition:transform .2s,opacity .2s;outline:none}
+.mdx-seg text{fill:#fff;font:600 12px Inter,sans-serif;pointer-events:none}
+.mdx-seg:hover,.mdx-seg:focus-visible,.mdx-seg.on{transform:translate(var(--dx),var(--dy))}
+.mdx-wheel.filtered .mdx-seg:not(.on):not(:hover){opacity:.35}
+.mdx-all{cursor:pointer;outline:none}.mdx-all circle{fill:#F6F6FA;transition:fill .2s}.mdx-all:hover circle,.mdx-all:focus-visible circle{fill:#ECEBF8}
+.mdx-lab{pointer-events:none;opacity:0;transition:opacity .15s}
+.mdx-lab text{text-anchor:middle}
+.mdx-lab-n{font:600 26px Inter,sans-serif;fill:#17171C}.mdx-lab-t{font:500 10.5px Inter,sans-serif;fill:#5E5E6B}
+.mdx-wheel .lab-all{opacity:1}
+.mdx-wheel:has(.mdx-seg:hover) .lab-all{opacity:0}
+.mdx-wheel:has(.seg-urgent:hover) .lab-urgent,.mdx-wheel:has(.seg-now:hover) .lab-now,.mdx-wheel:has(.seg-out:hover) .lab-out,.mdx-wheel:has(.seg-covered:hover) .lab-covered,.mdx-wheel:has(.seg-healthy:hover) .lab-healthy,.mdx-wheel:has(.seg-nosales:hover) .lab-nosales{opacity:1}
+#productTable tr.mdx-hide{display:none}
+@media (prefers-reduced-motion: reduce){.mdx-pie-pop,.mdx-wheel,.mdx-seg{transition:none !important}}
+
+/* every tab opens like Sales: title drops in, then 4 KPI cards stagger in */
+html[data-skin="modern"] .mdx-kpis{display:grid !important;grid-template-columns:repeat(4,minmax(0,1fr)) !important;gap:16px !important;margin:0 0 18px !important}
+html[data-skin="modern"] .mdx-kpis .card{animation:md-drop .42s cubic-bezier(.2,.8,.2,1) both}
+html[data-skin="modern"] .mdx-kpis .card:nth-child(2){animation-delay:.06s}
+html[data-skin="modern"] .mdx-kpis .card:nth-child(3){animation-delay:.12s}
+html[data-skin="modern"] .mdx-kpis .card:nth-child(4){animation-delay:.18s}
+html[data-skin="modern"] .mdx-kpis .card-value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-skin="modern"] .mdx-sub{margin-top:4px;font-size:12px;color:#5E5E6B}
+@media (prefers-reduced-motion: reduce){html[data-skin="modern"] .mdx-kpis .card{animation:none}}
+html[data-skin="modern"] .mdx-kpis + .report-layout{padding-top:0 !important;margin-top:0 !important}
+html[data-skin="modern"] app-reports-page .rpx-panel{top:0 !important}html[data-skin="modern"] app-reports-page .rpx-bar{top:12px !important}
+
+/* colour-coded header actions: upload blue, delete red, download green */
+html[data-skin="modern"] .upload-btn.mdx-iconup{background:#2F6FED !important}
+html[data-skin="modern"] .upload-btn.mdx-iconup:hover{background:#2560D6 !important}
+html[data-skin="modern"] .md-blackbtn.mdx-icondl{background:#16A34A !important}
+html[data-skin="modern"] .md-blackbtn.mdx-icondl:hover{background:#138A3F !important}
+html[data-skin="modern"] .topbar-right .md-ibtn[aria-label="Clear data"]{background:#E5484D !important;color:#fff !important;border-color:transparent !important}
+html[data-skin="modern"] .topbar-right .md-ibtn[aria-label="Clear data"]:hover{background:#CF3A3F !important}
+
+/* Trends month cards wrap like Sales (one line up to 5, 6 = 3+3, 7 = 4+3 ...) and glide; chart = Overview style */
+html[data-skin="modern"] .tt-cards{display:flex !important;flex-wrap:wrap;justify-content:center;gap:14px !important}
+html[data-skin="modern"] .tt-cards>.tt-month{flex:1 1 0;min-width:0;transition:border-color .2s,box-shadow .25s}
+
+
+html[data-skin="modern"] .tt-cards>.tt-month.mdx-off{display:none}
+html[data-skin="modern"] .tt-cards>.tt-month.mdx-in{animation:mdx-pop .4s cubic-bezier(.3,.7,.2,1) both}
+html[data-skin="modern"] .tt-chart{--md-sub:#5E5E6B;--md-dim:#8A8A96;--md-lav:#D9D6F5}
+html[data-skin="modern"] .mdx-trend{display:flex;gap:10px;margin-top:6px}
+html[data-skin="modern"] .mdx-trend .md-plot-area{position:relative;height:220px}
+html[data-skin="modern"] .mdx-trend .md-yaxis{height:220px}
+html[data-skin="modern"] .mdx-trend .md-draw{animation:md-wipe .7s cubic-bezier(.3,.7,.2,1) both}
+.mdx-hc{position:absolute;top:0;bottom:0}
+.mdx-hc .md-dot,.mdx-hc .md-tip{opacity:0;transition:opacity .15s}
+.mdx-hc:hover .md-dot,.mdx-hc:hover .md-tip{opacity:1}
+.mdx-hc .md-tip{margin-left:-172px}.mdx-hc .md-tip.right{margin-left:22px}
+@media (prefers-reduced-motion: reduce){html[data-skin="modern"] .mdx-trend .md-draw{animation:none}}
+
+/* Reports months = one strip of chips (wraps like other tabs: 6 = 3+3, 7 = 4+3) */
+html[data-skin="modern"] app-reports-page .rpx-months{display:flex !important;flex-wrap:wrap;justify-content:center;gap:2px !important;padding:4px;background:#F3F3F8;border-radius:22px}
+html[data-skin="modern"] app-reports-page .rpx-month{flex:1 1 0;min-width:0;flex-direction:row !important;justify-content:center;gap:6px !important;height:34px;padding:0 6px !important;border:0 !important;border-radius:999px !important;background:transparent !important;color:#8A8A96 !important;font:500 12.5px Inter,system-ui,sans-serif !important;white-space:nowrap;transition:background .2s,color .2s}
+
+
+html[data-skin="modern"] app-reports-page .rpx-month:hover{background:#E9E8F3 !important;color:#17171C !important}
+html[data-skin="modern"] app-reports-page .rpx-month.on{background:#17171C !important;color:#fff !important}
+html[data-skin="modern"] app-reports-page .rpx-month .rpx-dots{display:inline-flex;gap:3px}
+/* Reports preview = a glass tablet. The top card is its interface bar; the pages are its screen */
+html[data-skin="modern"] app-reports-page .rpx-stage{display:flex !important;flex-direction:column;gap:0 !important;padding:12px;border-radius:40px;background:linear-gradient(160deg,rgba(255,255,255,.62),rgba(236,235,248,.38));border:1.5px solid rgba(255,255,255,.9);box-shadow:0 30px 60px -24px rgba(23,23,28,.28),inset 0 1px 0 rgba(255,255,255,.9);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);position:relative}
+html[data-skin="modern"] app-reports-page .rpx-stage::before{content:"";position:absolute;top:5px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#2A2A33;box-shadow:inset 0 0 0 1.5px #4A4A55}
+html[data-skin="modern"] app-reports-page .rpx-bar{position:relative !important;top:auto !important;border-radius:28px 28px 10px 10px !important;margin:6px 0 0 !important;box-shadow:none !important}
+html[data-skin="modern"] app-reports-page .rpx-pages{margin:8px 0 0 !important;padding:2px 4px 8px !important}
+html[data-skin="modern"] app-reports-page .rpx-stage .report-preview{display:flex !important;flex-direction:column;align-items:center;height:520px;overflow:auto;margin:0 !important;padding:22px 0;border-radius:10px 10px 28px 28px;background:#1C1C22;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),inset 0 12px 30px rgba(0,0,0,.35);zoom:1 !important;scrollbar-width:thin;scrollbar-color:#4A4A55 transparent}
+html[data-skin="modern"] app-reports-page .rpx-stage .report-preview>.rpt{zoom:.47;margin:0 auto}
+html[data-skin="modern"] app-reports-page .rpx-stage .report-preview section.rs{border-radius:10px;overflow:hidden;margin:0 0 18px !important;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+
+/* search and view tabs in the title row */
+html[data-skin="modern"] .topbar .topbar-left{display:flex !important;align-items:center;gap:16px;min-width:0;flex:1 1 auto}
+html[data-skin="modern"] .topbar input[data-mdx="hsearch"]{height:44px;width:260px;flex:0 1 260px;min-width:120px;padding:0 18px;border:0 !important;border-radius:999px;background:#fff !important;font:400 14px Inter,system-ui,sans-serif;color:#17171C;box-shadow:0 1px 2px rgba(23,23,28,.04);margin:0 !important}
+html[data-skin="modern"] .topbar .sheet-tabs{display:flex;gap:2px;padding:4px;border-radius:999px;background:#fff;flex:none;margin:0 !important;border:0 !important}
+html[data-skin="modern"] .topbar .sheet-tab{height:36px;padding:0 14px !important;border:0 !important;border-radius:999px !important;background:transparent !important;color:#8A8A96 !important;font:500 13px Inter,system-ui,sans-serif !important;white-space:nowrap}
+html[data-skin="modern"] .topbar .sheet-tab.active{background:#17171C !important;color:#fff !important}
+/* every block lines up with the 4 cards (72 to 1368) */
+html[data-skin="modern"] app-monthly-page .tt{margin:0 24px}
+html[data-skin="modern"] .mdx-kpis .card{min-height:90px;box-sizing:border-box}
+/* Reports tablet bar lines up with the Start from card */
+html[data-skin="modern"] app-reports-page .rpx-stage{margin-top:-18px}
+
+/* Overview "Full report" opens the whole report on a glass tablet */
+.mdx-rep{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;visibility:hidden;opacity:0;transition:opacity .25s,visibility 0s .25s}
+.mdx-rep.open{visibility:visible;opacity:1;transition:opacity .25s}
+.mdx-rep-back{position:absolute;inset:0;background:rgba(23,23,28,.28);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.mdx-rep-tab{position:relative;width:min(1080px,calc(100% - 96px));height:calc(100% - 96px);display:flex;flex-direction:column;padding:12px;border-radius:40px;background:linear-gradient(160deg,rgba(255,255,255,.75),rgba(236,235,248,.5));border:1.5px solid rgba(255,255,255,.9);box-shadow:0 40px 80px -30px rgba(23,23,28,.45);transform:translateY(18px) scale(.97);transition:transform .35s cubic-bezier(.3,.7,.2,1)}
+.mdx-rep.open .mdx-rep-tab{transform:none}
+.mdx-rep-tab::before{content:"";position:absolute;top:5px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#2A2A33}
+.mdx-rep-bar{display:flex;align-items:center;gap:12px;margin-top:6px;padding:12px 12px 12px 20px;border-radius:28px 28px 10px 10px;background:#fff}
+.mdx-rep-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.mdx-rep-t b{font:600 16px Inter,system-ui,sans-serif;color:#17171C}.mdx-rep-t span{font:400 12.5px Inter,system-ui,sans-serif;color:#5E5E6B}
+.mdx-rep-pdf{height:40px;display:inline-flex;align-items:center;gap:8px;padding:0 18px;border:0;border-radius:999px;background:#17171C;color:#fff;font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.mdx-rep-pdf svg,.mdx-rep-x svg{width:18px;height:18px}
+.mdx-rep-x{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:#F1F0F8;color:#17171C;cursor:pointer}
+.mdx-rep-screen{flex:1;min-height:0;margin-top:8px;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:22px 0;border-radius:10px 10px 28px 28px;background:#1C1C22;box-shadow:inset 0 12px 30px rgba(0,0,0,.35);scrollbar-width:thin;scrollbar-color:#4A4A55 transparent}
+.mdx-rep-screen>.rpt{zoom:.6}
+.mdx-rep-screen section.rs{border-radius:10px;overflow:hidden;margin:0 0 18px !important;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+@media (prefers-reduced-motion: reduce){.mdx-rep,.mdx-rep-tab{transition:none}}
+html[data-skin="modern"] app-profile-page .pf{max-width:none !important}
+
+/* Export as PDF = green download pill "PDF" */
+.mdx-pdf{height:48px;display:inline-flex;align-items:center;gap:8px;padding:0 20px 0 16px;border:0;border-radius:999px;background:#16A34A;color:#fff;font:600 14px Inter,system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;transition:background .15s,transform .15s}
+.mdx-pdf:hover{background:#138A3F;transform:translateY(-1px)}
+.mdx-pdf svg{width:20px;height:20px}
+.mdx-rep-bar .mdx-pdf{height:40px}
+
+/* symmetric month grid v2. Up to 5 = one line. From 6: a 3-wide grid (6 columns, each item spans 2), rows planned by JS symRows:
+   multiple of 3 = full rows of 3 (6 = 3+3, 9 = 3+3+3); odd = 1 centred in FRONT, then the even plan (7 = 1+3+3, 11 = 1+3+2+2+3);
+   even = full 3s outside, 2s centred inside (8 = 3+2+3, 10 = 3+2+2+3). Every item is the same width on every row. */
+html[data-skin="modern"] :is(app-sales-page .month-cards,app-monthly-page .tt-cards,app-reports-page .rpx-months,.tt-cards).mdx-sym.mdx-sym{display:grid !important;grid-template-columns:repeat(6,minmax(0,1fr)) !important}
+html[data-skin="modern"] :is(app-sales-page .month-cards,app-monthly-page .tt-cards,app-reports-page .rpx-months,.tt-cards).mdx-sym.mdx-sym>*{flex:none !important;width:auto !important;min-width:0 !important;max-width:none !important}
+
+/* Sales Product wise: search in the title row, product picker = box icon with a count badge */
+html[data-skin="modern"] app-sales-page .topbar input[data-mdx="hsearch"]{width:220px;flex-basis:220px}
+.md-fic.mdx-prodic{position:relative}
+.mdx-badge{position:absolute;top:5px;right:4px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:#6E6AC0;color:#fff;font:600 10px/16px Inter,sans-serif;font-style:normal;text-align:center;pointer-events:none}
+
+/* Sales Month by month: months strip lives in a calendar icon menu */
+.mdx-mcal{position:relative;display:inline-flex}
+.mdx-mcal-btn{position:relative;border:0;background:transparent;cursor:pointer}
+.mdx-mcal-pop{position:absolute;top:calc(100% + 12px);right:-60px;z-index:60;padding:14px;border-radius:24px;background:#fff;box-shadow:0 18px 48px rgba(23,23,28,.14),0 2px 6px rgba(23,23,28,.06);opacity:0;visibility:hidden;transform:translateY(-6px) scale(.96);transform-origin:80% 0;transition:opacity .2s,transform .25s cubic-bezier(.3,.7,.2,1),visibility 0s .25s}
+.mdx-mcal.open .mdx-mcal-pop{opacity:1;visibility:visible;transform:none;transition:opacity .2s,transform .28s cubic-bezier(.3,.7,.2,1)}
+.mdx-mcal-h{margin:2px 4px 10px;font:600 13px Inter,system-ui,sans-serif;color:#17171C}
+html[data-skin="modern"] .mdx-mcal-pop .month-chips{display:flex !important;flex-wrap:nowrap;gap:2px;padding:4px;background:#F3F3F8;border-radius:999px}
+html[data-skin="modern"] .mdx-mcal-pop .month-chip{height:34px;padding:0 13px !important;border:0 !important;border-radius:999px !important;background:transparent !important;color:#8A8A96 !important;font:500 13px Inter,system-ui,sans-serif !important;white-space:nowrap;transition:background .2s,color .2s}
+html[data-skin="modern"] .mdx-mcal-pop .month-chip:hover{color:#17171C !important;background:#E9E8F3 !important}
+html[data-skin="modern"] .mdx-mcal-pop .month-chip.active{background:#17171C !important;color:#fff !important}
+
+/* Stock pie pill sits mid title row */
+html[data-skin="modern"] app-inventory-page .topbar-left .mdx-pie{margin:0}
+
+/* Stock wheel opens to the left of the pill, clear of the table */
+html[data-skin="modern"] app-inventory-page .mdx-pie-pop{top:-34px !important;width:216px !important;height:216px !important;padding:10px !important;border-radius:28px !important;left:auto !important;right:calc(100% + 12px);transform:translateX(8px) scale(.94) !important;transform-origin:100% 30%}
+html[data-skin="modern"] app-inventory-page .mdx-pie-pop::before{left:auto;right:-12px;top:0;bottom:0;width:12px;height:auto}
+html[data-skin="modern"] app-inventory-page .mdx-pie:not(.shut):hover .mdx-pie-pop,html[data-skin="modern"] app-inventory-page .mdx-pie.open:not(.shut) .mdx-pie-pop{transform:none !important}
+
+/* tighter gap between the title row and the 4 cards (top strip spacing kept) */
+html[data-skin="modern"] .main-content .upload-status:empty{display:none !important}
+html[data-skin="modern"] .main-content .topbar + .cards,html[data-skin="modern"] .main-content .topbar + .upload-status + .cards{padding-top:6px !important}
+
+/* 4 cards sit close to the next strip (14px on every tab) */
+html[data-skin="modern"] .main-content .mdx-kpis{margin-bottom:14px !important}
+html[data-skin="modern"] app-monthly-page .tt{padding-top:0 !important}
+
+/* clear gap under the top strip so it reads as its own strip */
+html[data-skin="modern"] .main-content .topbar{padding-top:41px !important}
+
+/* Reports bar = small centred pill in the title line, joined to the tablet by a glass neck */
+html[data-skin="modern"] app-reports-page .rpx-stage{margin-top:0 !important;overflow:visible}
+html[data-skin="modern"] app-reports-page .rpx-bar{position:absolute !important;top:-80px !important;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 40px);margin:0 !important;padding:5px 6px 5px 16px !important;gap:10px !important;flex-wrap:nowrap !important;border-radius:999px !important;background:#fff !important;border:1.5px solid rgba(255,255,255,.95) !important;box-shadow:0 6px 18px rgba(23,23,28,.07) !important;z-index:6}
+html[data-skin="modern"] app-reports-page .rpx-bar .rpx-bar-l{flex-wrap:nowrap !important;gap:6px !important}
+html[data-skin="modern"] app-reports-page .rpx-bar .rpx-count{font-size:12.5px;white-space:nowrap}
+html[data-skin="modern"] app-reports-page .rpx-bar .rx-chip{font-size:11.5px !important;padding:3px 9px !important;white-space:nowrap}
+html[data-skin="modern"] app-reports-page .rpx-bar .rx-chip.rx-warn .rx-fit{display:none}
+html[data-skin="modern"] app-reports-page .rpx-bar .rx-chip.rx-warn{padding:3px 7px !important}
+html[data-skin="modern"] app-reports-page .rpx-bar .rx-seg{padding:3px !important;border-radius:999px !important;background:#F3F3F8 !important}
+html[data-skin="modern"] app-reports-page .rpx-bar .rx-seg button{height:28px !important;padding:0 11px !important;font-size:12px !important;border-radius:999px !important}
+html[data-skin="modern"] app-reports-page .rpx-bar::after{content:"";position:absolute;top:calc(100% - 2px);left:22%;right:22%;height:40px;z-index:-1;clip-path:polygon(14% 0,86% 0,100% 100%,0 100%);background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(236,235,248,.55));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+html[data-skin="modern"] app-reports-page .rpx-pages{margin:6px 0 0 !important}
+
+/* Reports tablet shows ONE page that fits the screen (no scroll); chips / arrows switch pages */
+html[data-skin="modern"] app-reports-page .rpx-stage .report-preview{height:auto !important;overflow:hidden !important;padding:16px !important;display:block !important;cursor:zoom-in}
+html[data-skin="modern"] app-reports-page .rpx-stage .report-preview>.rpt{zoom:.603 !important;margin:0 !important}
+html[data-skin="modern"] app-reports-page .rpx-stage .report-preview section.rs{display:none !important;margin:0 !important}
+html[data-skin="modern"] app-reports-page .rpx-stage .report-preview section.rs.mdx-cur{display:block !important;animation:mdx-pop .3s ease both}
+.mdx-tbar{display:flex;align-items:center;gap:8px;margin-top:10px;padding:6px 6px 6px 8px;border-radius:999px;background:rgba(255,255,255,.85)}
+.mdx-pg{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:#F1F0F8;color:#17171C;cursor:pointer}
+.mdx-pg svg{width:16px;height:16px}
+.mdx-pgn{font:500 13px Inter,system-ui,sans-serif;color:#5E5E6B;min-width:56px;text-align:center}.mdx-pgn b{color:#17171C}
+.mdx-flex{flex:1}
+.mdx-hint{font:400 12px Inter,system-ui,sans-serif;color:#8A8A96}
+.mdx-pdfopen{height:36px;display:inline-flex;align-items:center;gap:8px;padding:0 16px;border:0;border-radius:999px;background:#17171C;color:#fff;font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.mdx-pdfopen svg{width:16px;height:16px}
+/* PDF preview, like the browser's own PDF viewer */
+.mdx-pdfv{position:fixed;inset:0;z-index:220;display:flex;flex-direction:column;background:#525659;visibility:hidden;opacity:0;transition:opacity .2s,visibility 0s .2s}
+.mdx-pdfv.open{visibility:visible;opacity:1;transition:opacity .2s}
+.mdx-pdfv-top{height:56px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;background:#323639;color:#F1F1F1;font:400 14px Roboto,Inter,system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.mdx-pdfv-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:6px}
+.mdx-pdfv-mid{display:flex;align-items:center;gap:6px;position:absolute;left:50%;transform:translateX(-50%)}
+.mdx-pdfv-mid i{width:1px;height:20px;background:#5F6368;margin:0 6px}
+.mdx-pdfv-box{min-width:28px;padding:2px 6px;border-radius:2px;background:#191B1C;text-align:center}
+.mdx-pdfv-b{width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:#F1F1F1;cursor:pointer}
+.mdx-pdfv-b:hover{background:rgba(255,255,255,.12)}
+.mdx-pdfv-b svg{width:20px;height:20px}
+.mdx-pdfv-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:20px 0}
+.mdx-pdfv-body>.rpt{zoom:.62}
+.mdx-pdfv-body section.rs{margin:0 0 14px !important;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+
+/* Overview greeting types itself out, letter by letter (no caret) */
+.mdx-type{display:inline-block;white-space:nowrap}
+.mdx-type>span{display:inline-block;opacity:0;animation:mdx-key .01s linear forwards}
+@keyframes mdx-key{to{opacity:1}}
+.mdx-type>.mdx-sp{width:.3em}
+@media (prefers-reduced-motion:reduce){.mdx-type>span{opacity:1;animation:none !important}}
+
+/* Trends month chips live in the title row, right after the h1, as one white pill strip */
+html[data-skin="modern"] app-monthly-page .topbar-left .mdx-ttchips{flex:0 0 auto !important;width:max-content !important;display:flex;flex-wrap:nowrap;gap:2px;margin:0 0 0 20px;padding:4px;background:#fff;border-radius:999px;box-shadow:0 1px 2px rgba(23,23,28,.04)}
+html[data-skin="modern"] app-monthly-page .mdx-ttchips .tt-chip{height:36px;padding:0 12px;white-space:nowrap}
+
+/* Reports Start-from panel = the tablet's second side panel: same glass, same height as the tablet (fits a 100% screen), scrolls inside, joined by a glass hinge */
+html[data-skin="modern"] app-reports-page .rpx-layout{column-gap:14px !important;align-items:stretch !important}
+html[data-skin="modern"] app-reports-page .rpx-panel.rpx-panel{contain:size;align-self:stretch;position:relative !important;top:0 !important;height:auto !important;max-height:none !important;overflow-y:auto;overflow-x:hidden;padding:20px 18px 28px !important;border-radius:40px 18px 18px 40px !important;background:linear-gradient(200deg,rgba(255,255,255,.72),rgba(236,235,248,.42)) !important;border:1.5px solid rgba(255,255,255,.9) !important;box-shadow:0 30px 60px -24px rgba(23,23,28,.22),inset 0 1px 0 rgba(255,255,255,.9) !important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);scrollbar-width:none;-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 36px),transparent)}
+html[data-skin="modern"] app-reports-page .rpx-panel.rpx-panel::-webkit-scrollbar{display:none}
+html[data-skin="modern"] app-reports-page .rpx-stage::after{content:"";position:absolute;left:-16px;top:34%;bottom:34%;width:18px;z-index:-1;clip-path:polygon(0 12%,100% 0,100% 100%,0 88%);background:linear-gradient(90deg,rgba(255,255,255,.85),rgba(236,235,248,.6));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+
+/* Trends measure tabs squished into the title row, before the upload button; the picker card is gone */
+html[data-skin="modern"] app-monthly-page .topbar-right .mdx-ttseg{display:flex;gap:2px;margin:0 4px 0 0;padding:4px;background:#fff;border-radius:999px;border:0;box-shadow:0 1px 2px rgba(23,23,28,.04)}
+html[data-skin="modern"] app-monthly-page .mdx-ttseg button{height:36px;padding:0 11px;font-size:12.5px;white-space:nowrap;border-radius:999px}
+html[data-skin="modern"] app-monthly-page .mdx-ttchips .tt-chip{padding:0 10px !important;font-size:12.5px}
+
+/* Trends month chips collapse into one calendar icon (badge = months on); click opens a "Months to compare" popover, like Sales Month by month */
+html[data-skin="modern"] app-monthly-page .topbar-left .mdx-ttcal{margin-left:20px;flex:0 0 auto}
+html[data-skin="modern"] app-monthly-page .mdx-ttcal .mdx-mcal-pop{left:-4px;right:auto;transform-origin:0 0}
+html[data-skin="modern"] app-monthly-page .mdx-mcal-pop .mdx-ttchips{margin:0 !important;background:#F3F3F8 !important;box-shadow:none !important}
+
+/* Trends measure tabs: a black pill glides to the picked tab; the month cards swap their big value, ring and change % to that measure */
+html[data-skin="modern"] app-monthly-page .mdx-ttseg{position:relative}
+html[data-skin="modern"] app-monthly-page .mdx-ttseg .mdx-segpill{position:absolute;top:4px;bottom:4px;left:4px;width:0;border-radius:999px;background:#17171C;transition:left .38s cubic-bezier(.3,.7,.2,1),width .38s cubic-bezier(.3,.7,.2,1);z-index:0}
+html[data-skin="modern"] app-monthly-page .mdx-ttseg:has(.mdx-segpill) button{position:relative;z-index:1;background:transparent !important;transition:color .25s}
+html[data-skin="modern"] app-monthly-page .mdx-ttseg:has(.mdx-segpill) button.on{color:#fff !important}
+.tt-stats>div{transition:border-color .3s,background .3s,box-shadow .3s}
+.mdx-vin{animation:md-drop .38s cubic-bezier(.2,.8,.2,1) both}
+
+/* compact top strip (70% size, 36px tall) spanning the title width (72-1368). Overview: in flow, no glass plane behind the page. Other tabs: gone; hovering the top edge brings it down above the title row */
+html[data-skin="modern"] .md-top{zoom:.7}
+html.md-fit[data-skin="modern"] .md-top{margin:3px 103px 0 !important}
+html.md-fit[data-skin=modern][data-look][data-theme] body:before{display:none !important}
+html[data-skin="modern"]:not(.md-fit) .md-top{position:fixed !important;top:3px;left:103px;right:103px;z-index:300;margin:0 !important;flex-wrap:nowrap !important;height:52px !important;pointer-events:none}
+html[data-skin="modern"]:not(.md-fit) .md-top>*{opacity:0;transform:translateY(-120%);transition:transform .32s cubic-bezier(.3,.7,.2,1),opacity .2s}
+html[data-skin="modern"]:not(.md-fit) .md-top>.md-nav{order:0 !important;width:auto !important;overflow:hidden !important}
+html[data-skin="modern"]:not(.md-fit) .md-top::before{content:"";position:absolute;left:-200px;right:-200px;top:-10px;height:40px;z-index:-1;pointer-events:auto}
+html[data-skin="modern"]:not(.md-fit) .md-top:hover,html[data-skin="modern"]:not(.md-fit) .md-top:focus-within{pointer-events:auto}
+html[data-skin="modern"]:not(.md-fit) .md-top:hover>*,html[data-skin="modern"]:not(.md-fit) .md-top:focus-within>*{opacity:1;transform:none}
+/* code-only additions for the board edits */
+html[data-skin="modern"] .mdx-pmpick{position:relative}
+html[data-skin="modern"] .mdx-pmpick .feeder-menu{left:auto;right:0}
+html[data-skin="modern"] .mdx-kpis .mdx-cardbtn{appearance:none;font:inherit;text-align:left;cursor:pointer;color:inherit;transition:box-shadow .2s,outline-color .2s;outline:2px solid transparent;outline-offset:-2px}
+html[data-skin="modern"] .mdx-kpis .mdx-cardbtn:hover{box-shadow:0 8px 24px rgba(23,23,28,.08)}
+html[data-skin="modern"] .mdx-kpis .mdx-cardbtn.on{outline-color:#17171C}
+.mdx-tbar button:disabled{opacity:.35;cursor:default}
+
+/* Advertising sheet tabs: a black pill glides to the picked tab (shared/md-glide.directive) */
+html[data-skin="modern"] .mdx-glidebox{position:relative;isolation:isolate}
+html[data-skin="modern"] .mdx-glide{position:absolute;z-index:-1;border-radius:999px;background:#17171C;pointer-events:none;transition:left .38s cubic-bezier(.3,.7,.2,1),width .38s cubic-bezier(.3,.7,.2,1),top .38s,height .38s,opacity .2s}
+html:not([data-skin="modern"]) .mdx-glide{display:none}
+html[data-skin="modern"] .topbar .mdx-glidebox .sheet-tab.active{background:transparent !important}
+html[data-skin="modern"] .topbar .mdx-glidebox .sheet-tab{transition:color .3s}
+@media (prefers-reduced-motion: reduce){html[data-skin="modern"] .mdx-glide{transition:none}}
+/* Reports: no page chips row and no scroll bars anywhere on the page */
+html[data-skin="modern"]:has(app-reports-page){scrollbar-width:none}
+html[data-skin="modern"]:has(app-reports-page)::-webkit-scrollbar{display:none}
+html[data-skin="modern"] app-reports-page *{scrollbar-width:none}
+html[data-skin="modern"] app-reports-page *::-webkit-scrollbar{display:none}
+html[data-skin="modern"] .mdx-glide.mdx-glide-line{background:transparent;border-radius:0}
+html[data-skin="modern"] .mdx-glide.mdx-glide-line::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:#17171C}
+html[data-skin="modern"][data-look][data-theme] .mdx-glideline.rx-seg button.on{box-shadow:none !important}
+html[data-skin="modern"][data-look][data-theme] .mdx-glideline.rx-seg button{transition:color .3s}
+html[data-skin="modern"] .md-nav.mdx-glidebox a.active{background:transparent}
+html[data-skin="modern"] .md-nav.mdx-glidebox a{transition:color .3s,background .2s}
+/* The top strip sits in exactly the same place on every page (Overview in the flow, other pages fixed): 2px from the top,
+   72px from each side, same gap after the brand pill. The page scroll bar is hidden so it never shifts the strip. */
+html[data-skin="modern"] .md-top>.md-nav{margin-left:84px !important}
+@media (max-width: 1439px){html[data-skin="modern"] .md-top>.md-nav{margin-left:16px !important}}
+html[data-skin="modern"]{scrollbar-width:none}
+html[data-skin="modern"]::-webkit-scrollbar{display:none}

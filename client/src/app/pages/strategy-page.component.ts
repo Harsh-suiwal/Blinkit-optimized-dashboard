@@ -19,7 +19,7 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
   selector: 'app-strategy-page',
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>Strategy</h1><span class="muted">{{ brand() || 'Select a brand' }}</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Strategy</span></span> } @else { Strategy }</h1>@if (!modern()) { <span class="muted">{{ brand() || 'Select a brand' }}</span> }</div></div>
       @if (data(); as d) {
         <div class="topbar-right sx-top">
           <label class="sx-pick"><span class="rx-dim">Product</span>
@@ -35,6 +35,9 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
       }
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
+    @if (modern() && brand() && data()) {
+      <section class="cards mdx-kpis"><div class="card"><div class="card-label">Brand health</div><div class="card-value">{{ score() }} / 100</div></div><div class="card"><div class="card-label">Stock cover</div><div class="card-value">{{ pillValue('stock') }}</div></div><div class="card"><div class="card-label">Ads ROAS</div><div class="card-value">{{ pillValue('ads') }}</div></div><div class="card"><div class="card-label">Margin</div><div class="card-value">{{ pillValue('margin') }}</div></div></section>
+    }
 
     @if (!brand()) {
       <section class="overview-empty"><h2>Select a Brand</h2><p class="muted">Strategy is crafted per brand. Please select one from the sidebar.</p></section>
@@ -267,6 +270,8 @@ export class StrategyPageComponent {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
   private readonly ui = inject(UiStateService);
+  readonly modern = computed(() => this.ui.look() === 'modern');
+  pillValue(key: string) { return (this.data()?.pills ?? []).find((p) => p.key === key)?.value || '–'; }
   readonly auth = inject(AuthService);
   protected readonly String = String;
 

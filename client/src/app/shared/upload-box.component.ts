@@ -1,8 +1,9 @@
-import { Component, ElementRef, HostListener, OnDestroy, computed, input, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, computed, inject, input, signal, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { UploadCancelledError } from '../core/api.service';
 import { UploadOptions } from '../core/models';
+import { UiStateService } from '../core/ui-state.service';
 
 /** What a page's upload function hands back when it has finished. */
 export interface UploadResult {
@@ -123,8 +124,12 @@ interface Step { label: string; done: boolean; }
       </div>
     } @else {
       <div class="ub ub-compact" aria-live="polite">
-        <label class="upload-btn ub-btn" [class.disabled]="locked()" [title]="tooltip()">
-          <span>{{ buttonText() }}</span>
+        <label class="upload-btn ub-btn" [class.disabled]="locked()" [class.mdx-iconup]="iconOnly()" [title]="iconOnly() ? (tooltip() || buttonText()) : tooltip()" [attr.aria-label]="iconOnly() ? buttonText() : null">
+          @if (iconOnly()) {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V8"/><path d="M7 13l5 -5l5 5"/><path d="M5 4h14"/></svg><span class="mdx-sr">{{ buttonText() }}</span>
+          } @else {
+            <span>{{ buttonText() }}</span>
+          }
           @if (phase() === 'uploading') { <span class="ub-bar ub-mini" aria-hidden="true"><i [style.width.%]="percent()"></i></span> }
           @if (phase() === 'processing') { <span class="ub-bar ub-mini ub-busy" aria-hidden="true"><i></i></span> }
           <input #fileInput type="file" [accept]="accept()" hidden [disabled]="locked()" (change)="onPicked($event)">
@@ -152,6 +157,9 @@ export class UploadBoxComponent implements OnDestroy {
   readonly disabled = input(false);
   /** The page's upload: calls ApiService with ctx.options, refreshes the page, returns the result sentence. */
   readonly run = input.required<UploadRun>();
+  private readonly ui = inject(UiStateService);
+  /** Modern look: the compact button is a round blue icon (up arrow); the text stays for screen readers and the tooltip. */
+  readonly iconOnly = computed(() => this.ui.look() === 'modern');
 
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 

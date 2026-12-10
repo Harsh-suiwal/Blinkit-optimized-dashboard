@@ -1,4 +1,5 @@
 ﻿import { Component, ElementRef, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { compareValues, money, periodText } from '../core/formatters';
@@ -19,10 +20,16 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
 @Component({
   selector: 'app-sales-page',
   host: { '[class.md-switching]': 'switching()' },
-  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent, UploadBoxComponent],
+  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, NgTemplateOutlet, ProductMonthsComponent, UploadBoxComponent],
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap">@for (t of [pageTitle()]; track t) { <span class="md-q">{{ t }}</span> }</span> } @else { {{ pageTitle() }} }</h1>@if (!modern()) { <span class="muted">{{ lastUpdated() }}</span> }</div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap">@for (t of [pageTitle()]; track t) { <span class="md-q">{{ t }}</span> }</span> } @else { {{ pageTitle() }} }</h1>@if (!modern()) { <span class="muted">{{ lastUpdated() }}</span> }</div>
+        @if (modern() && !noBrandData()) {
+          <!-- Modern: the page search sits in the title row -->
+          @if (view() === 'product') { <input data-mdx="hsearch" type="search" aria-label="Search products" placeholder="Search" [value]="productQuery()" (input)="onProductSearch($event)"> }
+          @if (view() === 'months' && pm(); as p) { <ng-container [ngTemplateOutlet]="p.headSearch()" /> }
+        }
+      </div>
       <div class="topbar-right">
         @if (modern() && !noBrandData()) {
           <!-- Modern: the view switch and every filter as one strip of icons (each icon holds its own dropdown) -->
@@ -33,6 +40,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
             <!-- the line under the active label: its leading edge moves first, so it stretches, then catches up -->
             <i class="md-ind" aria-hidden="true" [class.fwd]="indFwd()" [class.ready]="indReady()" [style.left.px]="indL()" [style.right.px]="indR()"></i>
           </div>
+          @if (view() === 'months' && pm(); as p) { <ng-container [ngTemplateOutlet]="p.headStrip()" /> }
           @if (view() !== 'months') {
             <div class="md-fstrip" role="group" aria-label="Filters">
               @if (view() !== 'months') {
@@ -42,6 +50,16 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
                   <select aria-label="Report month" [value]="selectedMonth()" (change)="selectMonth($event)">
                     <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
                     @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+                  </select>
+                </label>
+              }
+              @if (view() === 'product') {
+                <label class="md-fic mdx-prodic" [class.set]="!!selectedProduct()" [title]="'Product: ' + (selectedProduct() ? selectedProduct()!.productName : 'All products (' + dropdownProducts().length + ')')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>
+                  @if (!selectedProduct()) { <i class="mdx-badge" aria-hidden="true">{{ dropdownProducts().length }}</i> }
+                  <select aria-label="Product" [value]="selectedProduct() ? selectedProductKey() : ''" (change)="onProductPick($event)">
+                    <option value="" [selected]="!selectedProduct()">All products</option>
+                    @for (p of dropdownProducts(); track productKey(p)) { <option [value]="productKey(p)" [selected]="productKey(p) === selectedProductKey()">{{ productOptionLabel(p) }}</option> }
                   </select>
                 </label>
               }
@@ -71,7 +89,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         @if (canUpload()) { <app-upload-box label="Upload Sales Report" accept=".xlsx" [run]="uploadRun" /> }
         @if (modern()) {
           @if (isAdmin()) { <button type="button" class="md-ibtn" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
-          @if (!ui.presenting()) { <button type="button" class="md-blackbtn" (click)="getSheet()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg>Get sheet</button> }
+          @if (!ui.presenting()) { <button type="button" class="md-blackbtn mdx-icondl" title="Get sheet" aria-label="Get sheet" (click)="getSheet()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
         } @else {
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="getSheet()">Get Sheet</button> }
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
@@ -195,6 +213,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     </section>
     }
     } @else if (view() === 'product') {
+    @if (!modern()) {
     <section class="controls">
       <label class="filter-label" for="productSearch">Product</label>
       <input id="productSearch" class="styled-select" type="search" aria-label="Search products" placeholder="Search a product, e.g. Stainless Spoon" [value]="productQuery()" (input)="onProductSearch($event)">
@@ -204,6 +223,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
       </select>
       <span class="muted">{{ listedProducts().length }} of {{ feederProductRows().length }} products{{ ui.focusedBrand() ? ' of ' + ui.focusedBrand() : '' }}</span>
     </section>
+    }
     @if (selectedProduct(); as product) {
       <section class="cards">
         <div class="card"><div class="card-label">Total Revenue</div><div class="card-value">{{ money(product.revenue) }}</div></div>
@@ -242,12 +262,12 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         </tbody><tfoot><tr><td></td><td><strong>Total</strong></td><td><strong>{{ money(product.revenue) }}</strong></td><td><strong>100%</strong></td><td><strong>{{ product.units }}</strong></td><td><strong>{{ product.orderCount }}</strong></td><td><strong>{{ money(productAov()) }}</strong></td></tr></tfoot></table>
         @if (!displayedProductCities().length) { <p class="muted">No city-level sales recorded for this product.</p> }
       </section>
-    } @else {
+    } @else if (!modern()) {
       <p class="muted brand-note">Pick a product from the dropdown above (or click one in the list below) to see its revenue in every city.</p>
     }
     <section class="table-wrap">
       <h3>All products</h3>
-      <p class="muted">Click a product to see its city-wise revenue. Orders are orders that contain the product.</p>
+      @if (!modern()) { <p class="muted">Click a product to see its city-wise revenue. Orders are orders that contain the product.</p> }
       <table id="productListTable"><thead><tr><th>Rank</th><th (click)="sortProductsBy('productName')">Product {{ productSortIndicator('productName') }}</th><th>Brand</th><th (click)="sortProductsBy('revenue')">Revenue {{ productSortIndicator('revenue') }}</th><th (click)="sortProductsBy('units')">Units Sold {{ productSortIndicator('units') }}</th><th (click)="sortProductsBy('orderCount')">Orders {{ productSortIndicator('orderCount') }}</th><th (click)="sortProductsBy('avgOrderValue')">Avg Order Value {{ productSortIndicator('avgOrderValue') }}</th><th (click)="sortProductsBy('topCity')">Top City {{ productSortIndicator('topCity') }}</th></tr></thead><tbody>
         @for (row of listedProducts(); track row.productName + '::' + row.brandName; let index = $index) {
           <tr (click)="selectProduct(row)" [style.cursor]="'pointer'" [style.font-weight]="isSelectedProduct(row) ? '700' : '400'"><td>{{ index + 1 }}</td><td>{{ isSelectedProduct(row) ? '> ' : '' }}{{ row.productName }}</td><td>{{ row.brandName || '-' }}</td><td>{{ money(row.revenue) }}</td><td>{{ row.units }}</td><td>{{ row.orderCount }}</td><td>{{ money(row.avgOrderValue) }}</td><td>{{ row.topCity || 'No data' }}</td></tr>
@@ -270,6 +290,8 @@ export class SalesPageComponent implements OnInit {
   readonly ui = inject(UiStateService);
   /** Modern look: the view switch and filters sit in the header as one strip of icons. */
   readonly modern = computed(() => this.ui.look() === 'modern');
+  /** Month by month: its search and filter icons are drawn in this page's title row (Modern). */
+  readonly pm = viewChild(ProductMonthsComponent);
   /** Modern view switch: the sliding line under the active label (left / right insets in px inside the strip). */
   private readonly mdViews = viewChild<ElementRef<HTMLElement>>('mdViews');
   readonly indL = signal(0);
@@ -685,4 +707,4 @@ export class SalesPageComponent implements OnInit {
   private setStatus(value: string, type: 'success' | 'error' | '') { this.status.set(value); this.statusType.set(type); }
   private message(error: unknown) { return error instanceof Error ? error.message : 'The request failed.'; }
   private isTyping(target: EventTarget | null) { const tag = (target as HTMLElement | null)?.tagName; return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'; }
-}
+}

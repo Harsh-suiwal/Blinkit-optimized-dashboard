@@ -56,7 +56,7 @@ const MARKS = ['#A8DDFF', '#F2C46D', '#7FD9A6', '#C9B6F2', '#F2A0B4', '#F5A97F']
   imports: [RouterLink, UploadBoxComponent],
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>Data uploads</h1><span class="muted">Upload every report, see what is current for each brand, undo the latest upload</span></div></div>
+      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Data uploads</span></span> } @else { Data uploads }</h1>@if (!modern()) { <span class="muted">Upload every report, see what is current for each brand, undo the latest upload</span> }</div></div>
       @if (isAdmin() && needCount()) {
         <button type="button" class="ul-health" (click)="filter.set('needs')"><i aria-hidden="true"></i>{{ needCount() }} {{ needCount() === 1 ? 'brand needs' : 'brands need' }} a fresh upload</button>
       }
@@ -65,8 +65,11 @@ const MARKS = ['#A8DDFF', '#F2C46D', '#7FD9A6', '#C9B6F2', '#F2A0B4', '#F5A97F']
     @if (!isAdmin()) {
       <section class="overview-empty"><h2>Admin Access Required</h2><p class="muted">Report uploads are restricted to administrators.</p></section>
     } @else {
+      @if (modern()) {
+        <section class="cards mdx-kpis"><div class="card"><div class="card-label">Brands on record</div><div class="card-value">{{ brands().length }}</div></div><div class="card"><div class="card-label">Up to date</div><div class="card-value">{{ counts().fresh }} / {{ counts().have }}</div></div><button type="button" class="card mdx-cardbtn" [class.on]="filter() === 'aging'" [attr.aria-pressed]="filter() === 'aging'" title="Show brands with a report getting old" (click)="toggleFilter('aging')"><div class="card-label">Getting old</div><div class="card-value">{{ counts().aging }}</div></button><button type="button" class="card mdx-cardbtn" [class.on]="filter() === 'stale'" [attr.aria-pressed]="filter() === 'stale'" title="Show brands with a report out of date" (click)="toggleFilter('stale')"><div class="card-label">Out of date</div><div class="card-value">{{ counts().stale }}</div></button></section>
+      }
       <div class="ul">
-        <div class="ul-stats">
+        <div class="ul-stats" [hidden]="modern()">
           <div class="ul-card ul-stat ul-flat">
             <span class="ul-tile" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z M7.5 7.5h.01"/></svg></span>
             <div class="ul-min"><div class="ul-n">{{ brands().length }}</div><div class="ul-l fit">Brands on record</div></div>
@@ -253,6 +256,7 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   readonly ui = inject(UiStateService);
+  readonly modern = computed(() => this.ui.look() === 'modern');
   readonly cards = CARDS;
   /** The five upload boxes, in card order (all stay alive so an upload keeps going while another report is picked). */
   readonly boxes = viewChildren(UploadBoxComponent);

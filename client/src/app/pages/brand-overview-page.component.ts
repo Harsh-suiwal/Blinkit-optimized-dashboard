@@ -1,5 +1,8 @@
 ﻿import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { emptyInputs, renderReport } from '../core/report-render';
+import { openReportWindow, reportFileName } from '../core/report-window';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
@@ -72,20 +75,48 @@ interface RevBar {
     <!-- Modern look (Dec 2026): the whole Overview on one screen. Greeting, then tiles + chart, Needs attention, Top cities, Products. -->
     <section class="md-greet">
       <div class="md-greet-txt">
-        <h1>Hello, {{ firstName() }}!</h1>
+        <!-- the greeting types itself out, letter by letter -->
+        <h1><span class="mdx-sr">Welcome {{ firstName() }}</span><span class="mdx-type" aria-hidden="true">@for (c of greetChars(); track $index) {<span [class.mdx-sp]="c === ' '" [style.animation-delay.s]="0.15 + $index * 0.07">{{ c === ' ' ? '\u00a0' : c }}</span>}</span></h1>
         <p>@if (brand()) {Here's how <b>{{ brand() }}</b> is doing on Blinkit{{ loadedMonth() ? ' in ' + monthLabel(loadedMonth()) : ' this month' }}.} @else {Choose a brand to open its dashboard.}</p>
       </div>
       @if (brand() && data()) {
         <label class="md-cal" title="Month shown">
           <span class="md-cal-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg></span>
-          <select aria-label="Month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
-            <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
-            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+          <select aria-label="Period shown" [value]="selectedMonth()" (change)="selectMonth($event)">
+            <optgroup label="Latest">
+              <option value="" [selected]="selectedMonth() === ''">{{ mdLatestLabel() }}</option>
+              @if (mdPeriods().current; as m) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.text }}</option> }
+            </optgroup>
+            @if (mdPeriods().months.length) {
+              <optgroup label="Months">
+                @for (m of mdPeriods().months; track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.text }}</option> }
+              </optgroup>
+            }
           </select>
         </label>
-        <a class="md-black" routerLink="/reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg>Report</a>
+        <button type="button" class="md-black mdx-fullrep" aria-haspopup="dialog" (click)="openFullReport()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg>Full report</button>
       }
     </section>
+    @if (repOpen()) {
+      <!-- Full report: the whole client report on a glass tablet. The backdrop, the X or Esc closes it. -->
+      <div class="mdx-rep open" role="dialog" aria-label="Full report">
+        <div class="mdx-rep-back" (click)="repOpen.set(false)"></div>
+        <div class="mdx-rep-tab">
+          <div class="mdx-rep-bar">
+            <div class="mdx-rep-t"><b>Full report</b><span>{{ brand() }} × Blinkit@if (repPeriod()) { · {{ repPeriod() }} }@if (repPages()) { · {{ repPages() }} pages }</span></div>
+            @if (repHtml()) {
+              <button type="button" class="mdx-pdf" title="Export as PDF" aria-label="Export as PDF" (click)="exportFullReport()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg>PDF</button>
+            }
+            <button type="button" class="mdx-rep-x" aria-label="Close" (click)="repOpen.set(false)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
+          <div class="mdx-rep-screen">
+            @if (repSafe(); as h) { <div [innerHTML]="h"></div> }
+            @else if (repError()) { <p class="md-muted" style="color:#fff">{{ repError() }}</p> }
+            @else { <p class="md-muted" style="color:#B9B7E2">Preparing the report…</p> }
+          </div>
+        </div>
+      </div>
+    }
     @if (error()) { <div class="upload-status error">{{ error() }}</div> }
     @if (!brand()) {
       <section class="md-card md-empty">
@@ -922,6 +953,36 @@ export class BrandOverviewPageComponent implements OnInit {
   readonly revamp = computed(() => this.ui.look() === 'pro');
   /** Modern look (Dec 2026): its own one-screen Overview (greeting, tiles + chart, Needs attention, Top cities, Products). */
   readonly modern = computed(() => this.ui.look() === 'modern');
+  private readonly sanitizer = inject(DomSanitizer);
+  /** "Welcome Harsh", one letter per span for the typing effect. */
+  readonly greetChars = computed(() => [...`Welcome ${this.firstName()}`]);
+  /** Period select (Modern): "Last upload · 10–30 Nov"; this calendar month as "Dec 2026 · to date"; older ones "Nov 2026 · partial". */
+  readonly mdLatestLabel = computed(() => {
+    const p = this.latestPeriod().replace(/\s+\d{4}$/, '').replace(/(\d)-(\d)/, '$1–$2');
+    return p ? `Last upload · ${p}` : 'Last upload';
+  });
+  readonly mdPeriods = computed(() => {
+    const now = new Date();
+    const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const text = (monthKey: string, partial: boolean, current: boolean) => {
+      const [y, m] = monthKey.split('-').map(Number);
+      return `${SHORT_MONTHS[m - 1]} ${y}${current ? ' · to date' : partial ? ' · partial' : ''}`;
+    };
+    const list = this.monthOptions();
+    const cur = list.find((m) => m.monthKey === thisMonth);
+    return {
+      current: cur ? { monthKey: cur.monthKey, text: text(cur.monthKey, cur.partial, true) } : null,
+      months: list.filter((m) => m !== cur).map((m) => ({ monthKey: m.monthKey, text: text(m.monthKey, m.partial, false) })),
+    };
+  });
+  /** Full report modal: the client report (latest months, no profit), drawn by the same renderer as the Reports tab. */
+  readonly repOpen = signal(false);
+  readonly repHtml = signal('');
+  readonly repError = signal('');
+  readonly repPeriod = signal('');
+  readonly repSafe = computed<SafeHtml | null>(() => (this.repHtml() ? this.sanitizer.bypassSecurityTrustHtml(this.repHtml()) : null));
+  readonly repPages = computed(() => (this.repHtml().match(/<section class="rs[ "]/g) ?? []).length);
+  private repFor = '';
   readonly num = number;
   /** First name of the signed-in person: first word of their Users-page name, else the part of the email before the @. */
   readonly firstName = computed(() => {
@@ -1749,6 +1810,33 @@ export class BrandOverviewPageComponent implements OnInit {
     }
     return { text: period ? `Sales from ${period}` : 'Latest sales report', tone: '' };
   }
+
+  async openFullReport() {
+    const brand = this.brand();
+    if (!brand) return;
+    this.repOpen.set(true);
+    if (this.repFor === brand && this.repHtml()) return;
+    this.repFor = brand;
+    this.repHtml.set(''); this.repError.set(''); this.repPeriod.set('');
+    try {
+      const d = await this.api.brandReport(brand, [], false);
+      if (this.repFor !== brand) return;
+      const picked = d.availableMonths.filter((m) => d.selectedMonths.includes(m.monthKey));
+      const short = (k: string) => SHORT_MONTHS[Number(k.slice(5, 7)) - 1];
+      this.repPeriod.set(picked.length ? (picked.length === 1 ? `${short(picked[0].monthKey)} ${picked[0].monthKey.slice(0, 4)}` : `${short(picked[0].monthKey)}–${short(picked[picked.length - 1].monthKey)} ${picked[picked.length - 1].monthKey.slice(0, 4)}`) : '');
+      this.repHtml.set(renderReport(d, { sections: {}, includeProfit: false, inputs: emptyInputs() }));
+    } catch (error) {
+      if (this.repFor === brand) { this.repError.set(error instanceof Error ? error.message : 'The report could not be made.'); this.repFor = ''; }
+    }
+  }
+
+  exportFullReport() {
+    const html = this.repHtml();
+    if (html) openReportWindow(html, reportFileName(this.brand(), this.repPeriod()));
+  }
+
+  @HostListener('document:keydown.escape')
+  closeFullReport() { this.repOpen.set(false); }
 
   selectMonth(event: Event) {
     const month = (event.target as HTMLSelectElement).value;
