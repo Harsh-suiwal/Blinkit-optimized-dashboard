@@ -49,7 +49,7 @@ function createUsersRouter({ knownBrands, dataBrands }) {
     if (error) throw new Error(error.message);
     return (data || []).map((row) => {
       const profile = accounts.profileOf(row.id);
-      return { id: row.id, email: row.email, role: row.role, name: profile.name, brands: profile.brands, active: profile.active, pages: profile.pages };
+      return { id: row.id, email: row.email, role: row.role, name: profile.name, brands: profile.brands, active: profile.active };
     });
   }
 
@@ -130,8 +130,8 @@ function createUsersRouter({ knownBrands, dataBrands }) {
       if (error.code === '23505') return res.status(409).json({ error: 'A user with this email already exists.' });
       throw new Error(error.message);
     }
-    await accounts.saveProfile(data.id, { name: v.name, brands: v.brands, active: v.active, pages: v.pages });
-    res.status(201).json({ user: { ...data, name: v.name, brands: v.brands, active: v.active, pages: v.pages } });
+    await accounts.saveProfile(data.id, { name: v.name, brands: v.brands, active: v.active });
+    res.status(201).json({ user: { ...data, name: v.name, brands: v.brands, active: v.active } });
   }));
 
   router.patch('/:id', wrap(async (req, res) => {
@@ -157,7 +157,6 @@ function createUsersRouter({ knownBrands, dataBrands }) {
     if (v.name !== undefined) profilePatch.name = v.name;
     if (v.brands !== undefined) profilePatch.brands = v.brands;
     if (v.active !== undefined) profilePatch.active = v.active;
-    if (v.pages !== undefined) profilePatch.pages = v.pages;
     if (Object.keys(profilePatch).length) await accounts.saveProfile(target.id, profilePatch);
     if (nextActive === false) await accounts.endSessionsOf(target.id);
 

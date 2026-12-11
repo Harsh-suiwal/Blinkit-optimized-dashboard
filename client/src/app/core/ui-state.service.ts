@@ -8,24 +8,13 @@ const PRODUCT_FOCUS_KEY = 'blinkitFocusProduct';
 const BRAND_FILTER_KEY = 'blinkitBrandFilter';
 const FEEDER_FILTER_KEY = 'blinkitFeederFilter';
 const LOOK_KEY = 'blinkitLook';
-export type Look = 'pro' | 'glass' | 'modern';
-
-/** Profile > Appearance > Theme. */
-export type ThemeChoice = 'light' | 'dark' | 'system';
 
 @Injectable({ providedIn: 'root' })
 export class UiStateService {
   private readonly document = inject(DOCUMENT);
-  private readonly darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
-  /** What the person picked on the Profile page: 'system' follows the computer (also when nothing was saved yet). */
-  readonly themeChoice = signal<ThemeChoice>(this.readChoice());
-  /**
-   * 'pro' (flat, the default), 'glass' (the original design) or 'modern' (white, top bar, Dec 2026). Sets <html data-look>;
-   * Modern is built on Pro light, so it sets data-look="pro" plus data-skin="modern" (see the Modern block at the end of style.css).
-   */
-  readonly look = signal<Look>(this.readLook());
-  /** The theme in use now, always 'light' or 'dark'. Modern is white only, so it is always 'light' there. */
-  readonly theme = signal(this.resolve(this.themeChoice()));
+  readonly theme = signal(this.read(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  /** 'pro' (flat, the default) or 'glass' (the original design). Sets <html data-look>; see the Pro look block in style.css. */
+  readonly look = signal<'pro' | 'glass'>(this.read(LOOK_KEY) === 'glass' ? 'glass' : 'pro');
   readonly sidebarWidth = signal(Number(this.read(SIDEBAR_WIDTH_KEY)) || 220);
   readonly collapsed = signal(this.read(SIDEBAR_COLLAPSED_KEY) === '1');
   readonly focusedProduct = signal(this.read(PRODUCT_FOCUS_KEY));
@@ -44,50 +33,25 @@ export class UiStateService {
     this.applySidebarWidth(this.sidebarWidth());
     // Esc in fullscreen is taken by the browser: leaving fullscreen ends the presentation too.
     this.document.addEventListener('fullscreenchange', () => this.onFullscreenChange());
-    // Match computer: follow the system setting live while it is chosen.
-    this.darkQuery.addEventListener?.('change', () => {
-      if (this.themeChoice() !== 'system') return;
-      this.theme.set(this.resolve('system'));
-      this.applyTheme(this.theme());
-    });
   }
 
   toggleTheme() {
-    this.setTheme(this.theme() === 'dark' ? 'light' : 'dark');
+    const next = this.theme() === 'dark' ? 'light' : 'dark';
+    this.theme.set(next);
+    localStorage.setItem(THEME_KEY, next);
+    this.applyTheme(next);
   }
 
-  setTheme(choice: ThemeChoice) {
-    const theme = this.resolve(choice);
-    this.themeChoice.set(choice);
+  setTheme(theme: 'light' | 'dark') {
     this.theme.set(theme);
-    localStorage.setItem(THEME_KEY, choice);
+    localStorage.setItem(THEME_KEY, theme);
     this.applyTheme(theme);
   }
 
-  private readChoice(): ThemeChoice {
-    const saved = this.read(THEME_KEY);
-    return saved === 'light' || saved === 'dark' ? saved : 'system';
-  }
-
-  private readLook(): Look {
-    const saved = this.read(LOOK_KEY);
-    // Modern is the default (Dec 2026); Pro or Glass only when that was picked on Profile.
-    return saved === 'glass' || saved === 'pro' ? saved : 'modern';
-  }
-
-  private resolve(choice: ThemeChoice): 'light' | 'dark' {
-    if (this.look() === 'modern') return 'light';
-    if (choice !== 'system') return choice;
-    return this.darkQuery.matches ? 'dark' : 'light';
-  }
-
-  setLook(look: Look) {
+  setLook(look: 'pro' | 'glass') {
     this.look.set(look);
     localStorage.setItem(LOOK_KEY, look);
     this.applyLook(look);
-    // Modern is white only; going back to Pro or Glass brings the saved Light / Dark / Match computer choice back.
-    this.theme.set(this.resolve(this.themeChoice()));
-    this.applyTheme(this.theme());
   }
 
   setSidebarWidth(width: number) {
@@ -156,11 +120,8 @@ export class UiStateService {
     if (this.fullscreenEntered && !this.document.fullscreenElement) this.stopPresenting();
   }
 
-  private applyLook(look: Look) {
-    const root = this.document.documentElement;
-    root.setAttribute('data-look', look === 'modern' ? 'pro' : look);
-    if (look === 'modern') root.setAttribute('data-skin', 'modern');
-    else root.removeAttribute('data-skin');
+  private applyLook(look: string) {
+    this.document.documentElement.setAttribute('data-look', look);
   }
 
   private applyTheme(theme: string) {

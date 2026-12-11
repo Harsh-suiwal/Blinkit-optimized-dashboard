@@ -1,11 +1,5 @@
 export type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers';
 
-/** Brand tabs that can be hidden per person, per brand (Users page; server config/pages.js). */
-export type PageKey = 'overview' | 'sales' | 'stock' | 'ads' | 'trends' | 'profit' | 'reports' | 'strategy';
-export const PAGE_KEYS: PageKey[] = ['overview', 'sales', 'stock', 'ads', 'trends', 'profit', 'reports', 'strategy'];
-/** { brand: [tabs] }; a brand that is not listed shows every tab. */
-export type BrandPages = Record<string, PageKey[]>;
-
 export interface Perms {
   allBrands: boolean;
   profit: boolean;
@@ -24,7 +18,6 @@ export interface User {
   name?: string;
   brands: string[] | null;
   perms: Perms;
-  pages?: BrandPages;
 }
 
 /** One row of GET /api/users. */
@@ -35,7 +28,6 @@ export interface AdminUser {
   name: string;
   brands: string[];
   active: boolean;
-  pages?: BrandPages;
 }
 
 export interface RoleOption {
@@ -335,14 +327,6 @@ export interface SalesMonthUploadResult {
 }
 
 /** GET /api/brand-overview: a section is null when nothing was uploaded for the brand. */
-/** One day's sales inside a month (Overview day calendar). day = YYYY-MM-DD. */
-export interface SalesDay {
-  day: string;
-  revenue: number;
-  units: number;
-  orderCount: number;
-}
-
 export interface BrandOverview {
   brand: string;
   sales: {
@@ -358,10 +342,7 @@ export interface BrandOverview {
     avgOrderValue: number;
     cityCount: number;
     productCount: number;
-    days?: SalesDay[] | null; // only when a month was requested; null when that month was uploaded before daily totals were saved
     topCities: { city: string; revenue: number; sharePct: number }[];
-    /** Every city with sales, biggest first (Overview India map). Missing from servers older than Dec 2026. */
-    cities?: { city: string; revenue: number }[];
     topProducts: { productName: string; revenue: number; units: number; sharePct: number }[];
   } | null;
   inventory: {
@@ -373,10 +354,7 @@ export interface BrandOverview {
     unitsSold30: number;
     outOfStock: number;
     lowStock: number;
-    /** Listings and units in stock per status, in the half pie's order (Awaiting Incoming counted in Out of Stock). */
-    statuses?: { key: string; label: string; listings: number; units: number }[];
-    /** price = average selling price from the latest sales upload (revenue / units); null when not sold there. */
-    topSellers: { productName: string; unitsSold30: number; stock: number; price?: number | null }[];
+    topSellers: { productName: string; unitsSold30: number; stock: number }[];
   } | null;
   campaign: {
     periodKey: string;
@@ -386,8 +364,6 @@ export interface BrandOverview {
     roas: number | null;
     campaignCount: number;
     bestCampaign: { name: string; roas: number } | null;
-    /** Spend split for the ad spend chart (out-of-stock products / above 2.7x / below 2.7x); missing on older servers. */
-    spendSplit?: AdSpendSplit | null;
   } | null;
   months: SalesMonth[];
 }
@@ -885,14 +861,4 @@ export interface UploadOptions {
   signal?: AbortSignal;
   /** Adds ?force=1: uploads again a file the duplicate guard already saw today. */
   force?: boolean;
-}
-
-/** One part of the Overview ad spend chart. key: 'out' | 'good' | 'low'. */
-export interface AdSpendPart { key: 'out' | 'good' | 'low'; label: string; spend: number; sales: number; roas: number | null; campaigns: number; }
-export interface AdSpendSplit { benchmark: number; parts: AdSpendPart[]; }
-
-/** A product's photo on the Overview Products shelf; v changes whenever the photo is replaced. */
-export interface ProductPhoto {
-  product: string;
-  v: string;
 }

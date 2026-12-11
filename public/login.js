@@ -1,6 +1,5 @@
-﻿// Same look as the dashboard (Profile > Appearance): Modern by default, Pro or Glass when chosen.
+﻿// Same look as the dashboard (Profile > Appearance): Pro unless Glass was chosen.
 document.documentElement.setAttribute('data-look', localStorage.getItem('blinkitLook') === 'glass' ? 'glass' : 'pro');
-if (localStorage.getItem('blinkitLook') !== 'glass' && localStorage.getItem('blinkitLook') !== 'pro') { document.documentElement.setAttribute('data-skin', 'modern'); document.documentElement.setAttribute('data-theme', 'light'); }
 
 const form = document.getElementById('loginForm');
 const errorEl = document.getElementById('loginError');

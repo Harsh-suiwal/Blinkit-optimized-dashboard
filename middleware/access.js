@@ -6,9 +6,6 @@
  *  - brandGuard: a user without allBrands may only ask for a brand they were ticked for. Any other brand
  *    gets the same "Not found." as a brand that does not exist, so no other brand name, count or error leaks.
  *    Every JSON answer is also cleaned so it lists only the user's own brands.
- *  - pageGuard: per-brand tabs (config/pages.js). An /api path that belongs to tabs the person cannot see for
- *    the request's brand gets 404 "Not found." (same as an unknown brand). Without a brand parameter the
- *    request passes only when no brand hides those tabs.
  *  - requirePerm(key): one permission from config/permissions.js.
  *
  * The decision functions are pure (no Express) so scripts/access-smoke.js can test them.
@@ -16,7 +13,6 @@
 const { PERM_KEYS, getRolePermissions, getRoleLabels } = require('../config/permissions');
 const supabase = require('../db/supabase');
 const accounts = require('../store/accounts');
-const { PAGE_KEYS, tabsForPath } = require('../config/pages');
 
 // Brand-free lists that filter their own answer (see scrubForAccount). They need no brand parameter.
 const BRAND_FREE_ROUTES = new Set(['/api/brand-names', '/api/campaign-brands']);
@@ -42,7 +38,6 @@ function accountFrom(row, profile) {
     role: row.role,
     name: profile.name,
     brands: profile.brands,
-    pages: profile.pages || {},
     perms: permsFor(row.role),
   };
 }
@@ -66,7 +61,6 @@ function publicAccount(account) {
     roleLabel: labels[account.role] || account.role,
     name: account.name,
     brands: account.perms.allBrands ? null : account.brands, // null = every brand
-    pages: account.pages || {}, // { brand: [tabs] }; a brand not listed shows every tab
     perms: account.perms,
   };
 }
@@ -93,38 +87,6 @@ function brandDecision(account, req) {
     if (typeof value !== 'string' || !value.trim()) return { status: 400, error: 'Choose a brand first.' };
     if (!canSeeBrand(account, value)) return { status: 404, error: 'Not found.' };
   }
-  return null;
-}
-
-/** The tabs this account sees for a brand (before role permissions). */
-function pagesFor(account, brand) {
-  const pages = (account && account.pages) || {};
-  const key = Object.keys(pages).find((b) => sameName(b, brand));
-  return key ? pages[key] : PAGE_KEYS;
-}
-
-/** Can this account open this tab for this brand? */
-function canSeePage(account, brand, page) {
-  return pagesFor(account, brand).includes(page);
-}
-
-/**
- * The reason to refuse a request on tab grounds, or null. `req` needs: path, query, body.
- * Allowed when ANY tab the path belongs to is visible for the request's brand.
- */
-function pageDecision(account, req) {
-  const tabs = tabsForPath(req.path);
-  if (!tabs || !account) return null;
-  const values = [req.query && req.query.brand, req.body && req.body.brand].filter((v) => typeof v === 'string' && v.trim());
-  if (values.length) {
-    for (const brand of values) {
-      if (!tabs.some((t) => canSeePage(account, brand, t))) return { status: 404, error: 'Not found.' };
-    }
-    return null;
-  }
-  // No brand named: only when no brand hides every one of these tabs.
-  const lists = Object.values(account.pages || {});
-  if (lists.some((list) => !tabs.some((t) => list.includes(t)))) return { status: 404, error: 'Not found.' };
   return null;
 }
 
@@ -182,14 +144,6 @@ function brandGuard(req, res, next) {
   return next();
 }
 
-/** Applies the per-brand tab rules (config/pages.js). */
-function pageGuard(req, res, next) {
-  if (!req.account || !req.path.startsWith('/api/')) return next();
-  const denied = pageDecision(req.account, req);
-  if (denied) return res.status(denied.status).json({ error: denied.error });
-  return next();
-}
-
 /** Lets through only accounts whose role has this permission. */
 function requirePerm(key) {
   return (req, res, next) => {
@@ -209,9 +163,5 @@ module.exports = {
   scrubForAccount,
   loadAccount,
   brandGuard,
-  pagesFor,
-  canSeePage,
-  pageDecision,
-  pageGuard,
   requirePerm,
 };

@@ -81,11 +81,10 @@ const brandRegistry = require('./store/brandRegistry');
 const { captureUndo, listUndo, undoUpload, clearUndo, UNDO_KINDS } = require('./store/uploadUndo');
 const KvSessionStore = require('./store/sessionStore');
 const { requireAuth } = require('./middleware/auth');
-const { loadAccount, brandGuard, pageGuard, requirePerm, canSeeBrand } = require('./middleware/access');
+const { loadAccount, brandGuard, requirePerm, canSeeBrand } = require('./middleware/access');
 const { createUsersRouter } = require('./routes/users');
 const { createStrategyRouter } = require('./routes/strategy');
 const { createBrandNotesRouter } = require('./routes/brandNotes');
-const { createProductPhotosRouter, prunePhotos } = require('./routes/productPhotos');
 const accounts = require('./store/accounts');
 const authRoutes = require('./routes/auth');
 
@@ -208,16 +207,6 @@ app.use((req, res, next) => {
 // rules (middleware/access.js), then the route's own permission (requirePerm). Users API: admin only.
 app.use(loadAccount);
 app.use(brandGuard);
-app.use(pageGuard); // per-brand tabs set on the Users page (config/pages.js)
-// Product photos follow their product: after any successful delete or upload undo, photos whose product no longer
-// appears in any stored report of its brand are removed (routes/productPhotos.js prunePhotos). Runs in the background.
-app.use((req, res, next) => {
-  const p = req.path;
-  const prunes = p.startsWith('/api/') && !p.startsWith('/api/product-photos') && !p.startsWith('/api/brand-notes')
-    && !p.startsWith('/api/users') && (req.method === 'DELETE' || p === '/api/uploads/undo');
-  if (prunes) res.on('finish', () => { if (res.statusCode < 300) schedulePhotoPrune(); });
-  next();
-});
 app.use('/api/users', createUsersRouter({ knownBrands: allBrandNames, dataBrands: knownBrandNames }));
 // Strategy tab: the router reads the brand's data through this function (same sources as /api/brand-overview and /api/brand-profit).
 function strategyBrandData(brand, { includeProfit }) {
@@ -262,33 +251,6 @@ function strategyBrandData(brand, { includeProfit }) {
 app.use('/api/strategy', createStrategyRouter({ getBrandData: strategyBrandData }));
 // Brand notes on the Overview page (Supabase table brand_notes, see db/brand-notes.sql).
 app.use('/api/brand-notes', createBrandNotesRouter());
-
-// Product photos for the Overview Products shelf (Supabase Storage bucket product-photos + table product_photos,
-// see db/product-photos.sql). A photo lives only as long as its product appears in some stored report of its brand.
-/** Lower-case names of the brand's products in stock (latest), sales (latest) and monthly sales data. */
-function productsOnRecord(brand) {
-  const out = new Set();
-  const add = (name) => { const k = String(name || '').trim().toLowerCase(); if (k) out.add(k); };
-  const aliases = loadAliases();
-  const inventory = kv.peek(LATEST_KEY);
-  for (const r of (inventory && inventory.rows) || []) {
-    if (sameBrand(brandOf(r.productName, r.brandName, aliases) || 'Unknown', brand)) add(r.productName);
-  }
-  const productSales = kv.peek(PRODUCT_SALES_KEY);
-  for (const p of (productSales && productSales.productRows) || []) if (sameBrand(p.brandName, brand)) add(p.productName);
-  for (const slot of slotsFor(brand)) for (const p of slot.products || []) add(p.productName);
-  return out;
-}
-let photoPruneTimer = null;
-function schedulePhotoPrune() {
-  clearTimeout(photoPruneTimer);
-  photoPruneTimer = setTimeout(() => {
-    prunePhotos(productsOnRecord)
-      .then((n) => { if (n) console.log(`Removed ${n} product photo(s) whose product is no longer in any report.`); })
-      .catch((err) => console.error('Product photo clean-up failed:', err.message));
-  }, 1500);
-}
-app.use('/api/product-photos', createProductPhotosRouter({ productsOnRecord }));
 
 // Preserve useful legacy URLs while moving the actual dashboard to Angular.
 app.get('/', (_req, res) => res.redirect('/app/'));
@@ -1824,4 +1786,4 @@ function start() {
 
 // Tests import this file (module.exports) without starting the server.
 if (require.main === module) start();
-module.exports = app;
+module.exports = app;

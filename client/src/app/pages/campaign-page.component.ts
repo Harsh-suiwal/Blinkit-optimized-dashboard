@@ -1,4 +1,4 @@
-﻿import { Component, ElementRef, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+﻿import { Component, ElementRef, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
@@ -14,8 +14,6 @@ import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
-import { MdCountDirective } from '../shared/md-count.directive';
-import { MdGlideDirective } from '../shared/md-glide.directive';
 import { UploadBoxComponent, UploadContext, UploadResult, UploadRun } from '../shared/upload-box.component';
 
 /** One campaign (by name) waiting for a brand; detail lists the sheet(s) and ID(s) it appears under. */
@@ -25,50 +23,6 @@ interface UnresolvedItem { campaignName: string; detail: string; }
 type SplitKey = 'atc' | 'qtySold' | 'sales';
 type MenuKind = 'left' | 'right' | SplitKey;
 type TrendKey = 'adSpend' | 'impressions' | 'atc' | 'qtySold' | 'sales' | 'roas';
-const r1 = (n: number) => Math.round(n * 10) / 10;
-/** Tangents for evenly spaced points, the same monotone rule smoothPath uses, so crossings sit exactly on the drawn curves. */
-function hermiteTangents(ys: number[]): number[] {
-  const n = ys.length;
-  const m: number[] = [];
-  for (let i = 0; i < n - 1; i++) m.push(ys[i + 1] - ys[i]);
-  const t: number[] = new Array(n).fill(0);
-  if (n < 2) return t;
-  t[0] = m[0];
-  t[n - 1] = m[n - 2];
-  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : 2 / (1 / m[i - 1] + 1 / m[i]);
-  return t;
-}
-/** The curve's height between point i and i + 1, u from 0 to 1. */
-function hermiteAt(ys: number[], tan: number[], i: number, u: number): number {
-  const u2 = u * u;
-  const u3 = u2 * u;
-  return (2 * u3 - 3 * u2 + 1) * ys[i] + (u3 - 2 * u2 + u) * tan[i] + (-2 * u3 + 3 * u2) * ys[i + 1] + (u3 - u2) * tan[i + 1];
-}
-/** A smooth SVG path through every point (monotone cubic, Fritsch-Carlson): it bends gently between days but never
- *  overshoots, so a line never dips below zero or peaks above a real value. Points must run left to right. */
-function smoothPath(pts: [number, number][]): string {
-  const n = pts.length;
-  if (!n) return '';
-  if (n === 1) return `M${r1(pts[0][0])},${r1(pts[0][1])}`;
-  const dx: number[] = [];
-  const slope: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    dx.push(pts[i + 1][0] - pts[i][0] || 1e-6);
-    slope.push((pts[i + 1][1] - pts[i][1]) / dx[i]);
-  }
-  const tan: number[] = new Array(n);
-  tan[0] = slope[0];
-  tan[n - 1] = slope[n - 2];
-  for (let i = 1; i < n - 1; i++) {
-    tan[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / slope[i - 1] + (dx[i] + 2 * dx[i - 1]) / slope[i]);
-  }
-  let d = `M${r1(pts[0][0])},${r1(pts[0][1])}`;
-  for (let i = 0; i < n - 1; i++) {
-    const h = dx[i] / 3;
-    d += ` C${r1(pts[i][0] + h)},${r1(pts[i][1] + h * tan[i])} ${r1(pts[i + 1][0] - h)},${r1(pts[i + 1][1] - h * tan[i + 1])} ${r1(pts[i + 1][0])},${r1(pts[i + 1][1])}`;
-  }
-  return d;
-}
 /** A number column of the campaign table: what it shows, and the value it sorts by (null sorts last). */
 interface NumCol { key: string; label: string; splittable?: boolean; cell: (row: CampaignRow) => string; value: (row: CampaignRow) => number | null; }
 
@@ -80,34 +34,14 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
 
 @Component({
   selector: 'app-campaign-page',
-  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent, MdCountDirective, MdGlideDirective],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent],
   template: `
     <header class="topbar">
-      <div class="topbar-left"><div><h1>@if (modern()) { <span class="md-qwrap"><span class="md-q">Advertising</span></span> } @else { Advertising }</h1>@if (!modern()) { <span class="muted">{{ lastUpdated() }}</span> }</div>
-        @if (modern() && !noBrandData()) {
-          <!-- Modern: search and the sheet tabs sit in the title row -->
-          <input id="campaignSearch" data-mdx="hsearch" type="search" aria-label="Search campaigns" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search campaign">
-          <div class="sheet-tabs" role="tablist" mdxGlide>@for (tab of sheetTabs; track tab) { <button type="button" role="tab" class="sheet-tab" [class.active]="sheetType() === tab" (click)="changeSheetType(tab)">{{ sheetLabel(tab) }}</button> }</div>
-        }
-      </div>
+      <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
-        @if (modern()) {
-          @if (!noBrandData() && periods().length) {
-            <div class="md-fstrip" role="group" aria-label="Filters">
-              <label class="md-fic" [title]="'Period: ' + periodLabelOf(selectedPeriod())">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg>
-                <select id="periodSelect" aria-label="Period" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
-              </label>
-            </div>
-          }
-          @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
-          @if (isAdmin()) { <button type="button" class="md-ibtn" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
-          @if (!ui.presenting()) { <button type="button" class="md-blackbtn mdx-icondl" title="Get sheet" aria-label="Get sheet" (click)="exportCampaign()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
-        } @else {
         @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn" (click)="exportCampaign()">Get Sheet</button> }
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
-        }
       </div>
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
@@ -137,13 +71,11 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     @if (noBrandData()) {
       <app-brand-no-data tab="advertising" [brand]="ui.focusedBrand()" [canUpload]="canUpload()" />
     } @else {
-    @if (!modern()) {
     <section class="controls campaign-controls">
       <label class="filter-label" for="periodSelect">Period</label>
       <select id="periodSelect" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
       <div class="sheet-tabs" role="tablist">@for (tab of sheetTabs; track tab) { <button type="button" role="tab" class="sheet-tab" [class.active]="sheetType() === tab" (click)="changeSheetType(tab)">{{ sheetLabel(tab) }}</button> }</div>
       <input id="campaignSearch" type="search" aria-label="Search campaigns" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search campaign...">    </section>
-    }
 
     @if (brandChips().length && !ui.focusedBrand()) {
       <section class="brand-bar"><app-brand-filter [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
@@ -154,16 +86,14 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     @if (focusNote()) { <p class="muted brand-note">{{ focusNote() }}</p> }
 
     @if (selection().count) { <p class="ad-scope-note">Showing {{ selection().count }} of {{ scopeTotal() }} ads</p> }
-    <section class="cards campaign-kpis ad-kpis" [class.mdx-kpis]="modern()">
-      <div class="card"><div class="card-label">Total Ad Spend</div><div class="card-value" [mdxCount]="money(totals().totalAdSpend)"></div></div>
-      @if (!modern()) {
+    <section class="cards campaign-kpis ad-kpis">
+      <div class="card"><div class="card-label">Total Ad Spend</div><div class="card-value">{{ money(totals().totalAdSpend) }}</div></div>
       <div class="card"><div class="card-label">Impressions</div><div class="card-value">{{ number(totals().totalImpressions) }}</div></div>
       <div class="card"><div class="card-label">Add to Cart</div><div class="card-value">{{ number(totals().totalAtc) }}</div></div>
-      }
-      <div class="card"><div class="card-label">Qty Sold</div><div class="card-value" [mdxCount]="number(totals().totalUnits)"></div></div>
-      <div class="card"><div class="card-label">Total Sales</div><div class="card-value" [mdxCount]="money(totals().totalSales)"></div></div>
-      <div class="card"><div class="card-label">Overall ROAS</div><div class="card-value" [mdxCount]="roas(totals().overallRoas)"></div></div>
-      @if (!modern()) { <div class="card"><div class="card-label">New Users</div><div class="card-value">{{ number(totals().totalNewUsers) }}</div></div> }
+      <div class="card"><div class="card-label">Qty Sold</div><div class="card-value">{{ number(totals().totalUnits) }}</div></div>
+      <div class="card"><div class="card-label">Total Sales</div><div class="card-value">{{ money(totals().totalSales) }}</div></div>
+      <div class="card"><div class="card-label">Overall ROAS</div><div class="card-value">{{ roas(totals().overallRoas) }}</div></div>
+      <div class="card"><div class="card-label">New Users</div><div class="card-value">{{ number(totals().totalNewUsers) }}</div></div>
     </section>
 
     <section class="ad-trend">
@@ -174,49 +104,17 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       <div class="ad-trend-body">
         <div class="ad-trend-chart">
           @if (trend(); as t) {
-            <!-- Smooth line(s) with a soft fade under each, drawn in real screen pixels (the box is measured). Hover, or focus and
-                 use the arrow keys, to read the day's real values in a small card that follows the pointer. Drag across the
-                 chart to zoom into those days (again and again, down to two days); Escape, dragging across the whole chart,
-                 or 2.8s with the pointer away from the chart goes back to the full period. -->
-            @if (trendZoomed()) {
-              <div class="ad-zoom-chip" aria-live="polite"><span>{{ zoomLabel() }}</span><button type="button" class="ad-zoom-reset" (click)="resetZoom()">Show all days</button></div>
-            }
-            <div class="ad-plot" #plot tabindex="0" role="img" [class.ad-dragging]="brush()" [attr.aria-label]="'Daily ' + t.label + (hoverTip() ? '. ' + hoverTip()!.aria : '') + '. Drag across the chart to zoom in, Escape to zoom out.'" (mousedown)="brushStart($event)" (mousemove)="trendPointer($event)" (mouseenter)="cancelZoomIdle()" (mouseleave)="trendLeave()" (blur)="trendHover.set(-1)" (keydown)="trendKey($event)">
-              @for (tick of t.ticks; track $index) { <span class="ad-gridline" [class.ad-gridline-base]="$index === 0" [style.top.%]="tick.y"></span> }
+            <div class="ad-plot" #plot role="img" [attr.aria-label]="'Daily ' + t.label">
+              @for (tick of t.ticks; track $index) { <span class="ad-gridline" [style.top.%]="tick.y"></span> }
+              <!-- The line is drawn in real screen pixels (the box is measured), with an ordinary stroke: nothing here depends on a browser-specific SVG feature. -->
               <svg [attr.viewBox]="'0 0 ' + plotSize().w + ' ' + plotSize().h" preserveAspectRatio="none" aria-hidden="true">
-                <defs><clipPath id="adplot-clip"><rect x="0" y="-12" [attr.width]="plotSize().w" [attr.height]="plotSize().h + 24" /></clipPath>@for (line of trendLines(); track line.key) { <linearGradient [attr.id]="'adfill-' + line.key" x1="0" x2="0" [attr.y1]="line.peak" [attr.y2]="plotSize().h" gradientUnits="userSpaceOnUse"><stop offset="0" class="ad-fill-top" [class.ad-fill-multi]="t.multi" [style.stop-color]="line.color" /><stop offset="0.55" class="ad-fill-mid" [class.ad-fill-multi]="t.multi" [style.stop-color]="line.color" /><stop offset="1" [style.stop-color]="line.color" stop-opacity="0" /></linearGradient> }</defs>
-                <g clip-path="url(#adplot-clip)">
-                  @for (line of trendLines(); track line.key) { <path class="ad-area" [attr.d]="line.area" [attr.fill]="'url(#adfill-' + line.key + ')'" /> }
-                  @for (line of trendLines(); track line.key) { <path class="ad-line" pathLength="1" [style.stroke]="line.color" [style.color]="line.color" [attr.d]="line.d" /> }
-                </g>
+                @for (line of trendLines(); track line.key) { <polyline class="ad-line" [style.stroke]="line.color" [attr.points]="line.points" /> }
               </svg>
               @for (tick of t.ticks; track $index) { <span class="ad-axis ad-axis-y" [style.top.%]="tick.y">{{ tick.label }}</span> }
-              @for (label of trendLabels(); track label.i) { <span class="ad-axis ad-axis-x" [style.left.%]="label.x">{{ label.text }}</span> }
-              @if (brush(); as b) { <span class="ad-brush" [style.left.%]="b.left" [style.width.%]="b.width"></span> }
-              <!-- Where two lines cross: a small ring; hover it for the two lines' values there. -->
-              @for (c of crossMarks(); track c.id) { <span class="ad-cross-mark" [class.on]="crossHover() === c.id" [style.left.%]="c.x" [style.top.%]="c.y" (mouseenter)="crossHover.set(c.id)" (mouseleave)="crossHover.set('')"></span> }
-              @if (crossTip(); as ct) {
-                <div class="ad-tip ad-tip-cross" [class.ad-tip-flip]="ct.flip" [style.left.%]="ct.flip ? null : ct.x" [style.right.%]="ct.flip ? 100 - ct.x : null" aria-hidden="true">
-                  <div class="ad-tip-date">{{ ct.date }}</div>
-                  <div class="ad-tip-title">{{ ct.title }}</div>
-                  @for (row of ct.rows; track row.key) { <div class="ad-tip-row"><i [style.background]="row.color"></i><span>{{ row.label }}</span><b>{{ row.value }}</b></div> }
-                </div>
-              }
-              @if (hoverTip(); as tip) {
-                <span class="ad-cross" [style.left.%]="tip.x"></span>
-                @for (dot of tip.dots; track dot.key) { <span class="ad-dot" [style.left.%]="tip.x" [style.top.%]="dot.y" [style.--dot]="dot.color"></span> }
-                <div class="ad-tip" [class.ad-tip-flip]="tip.flip" [style.left.%]="tip.flip ? null : tip.x" [style.right.%]="tip.flip ? 100 - tip.x : null" aria-hidden="true">
-                  <div class="ad-tip-date">{{ tip.date }}</div>
-                  @if (tip.single; as one) {
-                    <div class="ad-tip-big">{{ one.value }}</div>
-                    @if (one.change) { <div class="ad-tip-change" [class.ad-up]="one.tone === 'up'" [class.ad-down]="one.tone === 'down'">{{ one.change }}</div> }
-                  } @else {
-                    @for (row of tip.rows; track row.key) { <div class="ad-tip-row"><i [style.background]="row.color"></i><span>{{ row.label }}</span><b>{{ row.value }}</b></div> }
-                  }
-                </div>
-              }
+              @for (label of t.labels; track $index) { <span class="ad-axis ad-axis-x" [style.left.%]="label.x">{{ label.text }}</span> }
+              @for (dot of t.dots; track $index) { <span class="ad-dot" [style.left.%]="dot.x" [style.top.%]="dot.y" [style.--dot]="dot.color" [title]="dot.title"></span> }
             </div>
-            @if (t.multi) { <p class="muted ad-trend-note">Each line scaled to its own peak · hover for real values</p> }
+            @if (t.multi) { <p class="muted ad-trend-note">Each line is normalized to its peak for trend comparison; hover over a point to view the actual value.</p> }
           } @else { <p class="muted">No daily data to chart for this period.</p> }
         </div>
         <aside class="ad-trend-side">
@@ -230,7 +128,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       </div>
     </section>
 
-    <section class="legend" [hidden]="modern()"><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span><span class="legend-item muted">Click a campaign for its keyword/category breakdown and daily trend.</span></section>
+    <section class="legend"><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span><span class="legend-item muted">Click a campaign for its keyword/category breakdown and daily trend.</span></section>
     @if (selection().count) {
       <section class="selection-bar" aria-live="polite">
         <strong>{{ selection().count }} of {{ scopeTotal() }} ads selected</strong>
@@ -269,7 +167,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
                   <div>
                     <h3 class="section-title">Daily spend vs sales</h3>
                     <svg class="sparkline" viewBox="0 0 300 70" preserveAspectRatio="none" role="img" aria-label="Daily spend and sales">
-                      <path class="spark-sales" [attr.d]="sparkPath(detailDaily(), 'sales')" /><path class="spark-spend" [attr.d]="sparkPath(detailDaily(), 'adSpend')" />
+                      <polyline class="spark-sales" [attr.points]="sparkPoints(detailDaily(), 'sales')" /><polyline class="spark-spend" [attr.points]="sparkPoints(detailDaily(), 'adSpend')" />
                     </svg>
                     <div class="spark-legend"><span class="spark-key spark-key-sales">Sales</span><span class="spark-key spark-key-spend">Ad spend</span><span class="muted">{{ detailDaily().length }} days</span></div>
                   </div>
@@ -419,10 +317,9 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
 
   readonly sheetTabs: CampaignSheetFilter[] = ['ALL', 'PRODUCT_BOOSTING', 'PRODUCT_RECOMMENDATION'];
   readonly trendMetrics: { key: TrendKey; label: string; color: string }[] = [
-    // Colours come from style.css (--trend-*: one calm set for light, one for dark, checked for colour-blind contrast in this order).
-    { key: 'adSpend', label: 'Spend', color: 'var(--trend-spend, #257de0)' }, { key: 'sales', label: 'Sales', color: 'var(--trend-sales, #00b894)' },
-    { key: 'roas', label: 'ROAS', color: 'var(--trend-roas, #f47230)' }, { key: 'impressions', label: 'Impressions', color: 'var(--trend-impressions, #6a4ce2)' },
-    { key: 'atc', label: 'ATC', color: 'var(--trend-atc, #f2a600)' }, { key: 'qtySold', label: 'Qty Sold', color: 'var(--trend-qty, #ee7fac)' },
+    { key: 'adSpend', label: 'Spend', color: '#ef4444' }, { key: 'impressions', label: 'Impressions', color: '#3b82f6' },
+    { key: 'atc', label: 'ATC', color: '#f59e0b' }, { key: 'qtySold', label: 'Qty Sold', color: '#8b5cf6' },
+    { key: 'sales', label: 'Sales', color: '#10b981' }, { key: 'roas', label: 'ROAS', color: '#06b6d4' },
   ];
   readonly brandColumns: { key: keyof CampaignBrandRow; label: string }[] = [
     { key: 'adSpend', label: 'Spend' }, { key: 'sales', label: 'Sales' }, { key: 'roas', label: 'ROAS' },
@@ -460,8 +357,6 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
   readonly clearOpen = signal(false);
   readonly periods = signal<CampaignPeriod[]>([]);
   readonly selectedPeriod = signal('');
-  readonly modern = computed(() => this.ui.look() === 'modern');
-  periodLabelOf(key: string) { return this.periods().find((p) => p.periodKey === key)?.periodLabel ?? key; }
   /** What the last load found for the picked brand: does it have campaign data in any period or sheet type? */
   private readonly brandScan = signal<{ brand: string; hasData: boolean } | null>(null);
   /** A brand is picked and it has no campaign data anywhere: the page shows the "no data" page instead of empty cards and tables. */
@@ -616,287 +511,23 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     return {
       label: series.map((s) => s.label).join(', '),
       multi,
-      series: series.map((s) => ({ key: s.key, label: s.label, color: s.color, values: s.values, ys: s.values.map((v) => s.y(v)), text: s.values.map((v) => fmt(s.key, v)), format: (v: number) => fmt(s.key, v) })),
-      dates,
+      series: series.map((s) => ({ key: s.key, color: s.color, ys: s.values.map((v) => s.y(v)) })),
+      dots: series.flatMap((s) => s.values.map((v, i) => ({ x: x(i), y: s.y(v), color: s.color, title: `${s.label} · ${this.dayLabel(dates[i])}: ${fmt(s.key, v)}` }))),
       ticks: [0, 1, 2, 3, 4].map((i) => ({ y: first.y((first.top * i) / 4), label: multi ? `${i * 25}%` : shortOf(first.key, (first.top * i) / 4) })),
       xs: dates.map((_, i) => x(i)),
+      labels: dates.map((d, i) => ({ x: x(i), text: this.dayLabel(d) })).filter((_, i) => i % Math.max(1, Math.ceil(dates.length / 8)) === 0),
     };
   });
   /** The chart's plot box on screen, in CSS pixels. Starts at a sensible size and is corrected as soon as the box is measured. */
   private readonly plot = viewChild<ElementRef<HTMLElement>>('plot');
   readonly plotSize = signal({ w: 800, h: 160 }, { equal: (a, b) => a.w === b.w && a.h === b.h });
-  /** Each drawn metric as a smooth path in those pixels, the same path closed down to the baseline for its fade, and the
-   *  line's highest point (where its fade starts). */
+  /** Each drawn metric's line in those pixels, e.g. "0,120 72.5,96". */
   readonly trendLines = computed(() => {
     const t = this.trend();
     if (!t) return [];
     const { w, h } = this.plotSize();
-    const { lo, hi } = this.trendView();
-    // x in pixels for the days in view; days outside run off the edges and are clipped, so the curve between two days
-    // keeps exactly its shape however far you zoom in.
-    const px = (i: number) => (t.dates.length === 1 ? 50 : this.xPct(i, lo, hi)) * w / 100;
-    return t.series.map((s) => {
-      const pts = s.ys.map((y, i): [number, number] => [px(i), (y * h) / 100]);
-      const d = pts.length === 1 ? `M${pts[0][0] - 3},${pts[0][1]} H${pts[0][0] + 3}` : smoothPath(pts);
-      const area = pts.length === 1 ? '' : `${d} L${r1(pts[pts.length - 1][0])},${h} L${r1(pts[0][0])},${h} Z`;
-      return { key: s.key, color: s.color, d, area, peak: r1(Math.min(...pts.map((p) => p[1]))) };
-    });
+    return t.series.map((s) => ({ key: s.key, color: s.color, points: s.ys.map((y, i) => `${Math.round(t.xs[i] * w) / 100},${Math.round(y * h) / 100}`).join(' ') }));
   });
-  /** The day under the pointer (or picked with the arrow keys), -1 for none. */
-  readonly trendHover = signal(-1);
-  /** Crossing points between drawn lines (only when several are on), worked out on the same smooth curves that are drawn. */
-  private readonly crossings = computed(() => {
-    const t = this.trend();
-    if (!t || !t.multi || t.dates.length < 2) return [];
-    const out: { id: string; a: number; b: number; i: number; u: number; y: number }[] = [];
-    const curves = t.series.map((s) => ({ ys: s.ys, tan: hermiteTangents(s.ys) }));
-    for (let a = 0; a < curves.length; a++) {
-      for (let b = a + 1; b < curves.length; b++) {
-        const A = curves[a];
-        const B = curves[b];
-        const f = (i: number, u: number) => hermiteAt(A.ys, A.tan, i, u) - hermiteAt(B.ys, B.tan, i, u);
-        for (let i = 0; i < t.dates.length - 1; i++) {
-          const steps = 12;
-          let u0 = 0;
-          let f0 = f(i, 0);
-          for (let k = 1; k <= steps; k++) {
-            const u1 = k / steps;
-            const f1 = f(i, u1);
-            const touch = f0 === 0 && (i > 0 || k === 1) && k === 1;
-            if (touch || f0 * f1 < 0) {
-              let lo = u0;
-              let hi = u1;
-              if (!touch) for (let n = 0; n < 14; n++) { const mid = (lo + hi) / 2; if (f(i, lo) * f(i, mid) <= 0) hi = mid; else lo = mid; }
-              const u = touch ? 0 : (lo + hi) / 2;
-              out.push({ id: `${a}-${b}-${i}-${k}`, a, b, i, u, y: hermiteAt(A.ys, A.tan, i, u) });
-            }
-            u0 = u1;
-            f0 = f1;
-          }
-        }
-      }
-    }
-    return out;
-  });
-  /** The crossing rings for the days in view, in % of the plot box. */
-  readonly crossMarks = computed(() => {
-    if (this.brush()) return [];
-    const { lo, hi } = this.trendView();
-    return this.crossings()
-      .filter((c) => c.i + c.u >= lo - 1e-6 && c.i + c.u <= hi + 1e-6)
-      .map((c) => ({ id: c.id, x: this.xPct(c.i + c.u, lo, hi), y: c.y }));
-  });
-  /** The crossing under the pointer ('' for none). */
-  readonly crossHover = signal('');
-  /** The card for a crossing: which two lines, between which days, and each line's value there (read off the curve, so "≈"). */
-  readonly crossTip = computed(() => {
-    const t = this.trend();
-    const id = this.crossHover();
-    const c = id ? this.crossings().find((k) => k.id === id) : undefined;
-    if (!t || !c) return null;
-    const { lo, hi } = this.trendView();
-    const x = this.xPct(c.i + c.u, lo, hi);
-    const pick = [t.series[c.a], t.series[c.b]];
-    const near = c.u < 0.15 ? c.i : c.u > 0.85 ? c.i + 1 : -1;
-    const date = near >= 0 ? `On ${this.dayLabel(t.dates[near])}` : `Between ${this.dayLabel(t.dates[c.i])} and ${this.dayLabel(t.dates[c.i + 1])}`;
-    return {
-      x, flip: x > 62, date,
-      title: `${pick[0].label} × ${pick[1].label} cross`,
-      rows: pick.map((s) => {
-        const v = s.values[c.i] + (s.values[c.i + 1] - s.values[c.i]) * c.u;
-        return { key: s.key, label: s.label, color: s.color, value: (near >= 0 ? '' : '≈ ') + s.format(near >= 0 ? s.values[near] : v) };
-      }),
-    };
-  });
-  /** The hover card: the day, each line's real value, and for a single line its change vs the day before. */
-  readonly hoverTip = computed(() => {
-    const t = this.trend();
-    const i = this.trendHover();
-    if (!t || i < 0 || i >= t.dates.length || this.brush() || this.crossHover()) return null;
-    const { lo, hi } = this.trendView();
-    if (i < Math.ceil(lo - 1e-6) || i > Math.floor(hi + 1e-6)) return null;
-    const x = t.dates.length === 1 ? 50 : this.xPct(i, lo, hi);
-    const date = this.dayLabel(t.dates[i]);
-    const rows = t.series.map((s) => ({ key: s.key, label: s.label, color: s.color, value: s.text[i] }));
-    let single: { value: string; change: string; tone: 'up' | 'down' | '' } | null = null;
-    if (!t.multi) {
-      const s = t.series[0];
-      const now = s.values[i];
-      const before = i > 0 ? s.values[i - 1] : null;
-      let change = '';
-      let tone: 'up' | 'down' | '' = '';
-      if (before !== null && before > 0) {
-        const pct = ((now - before) / before) * 100;
-        change = `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}% vs ${this.dayLabel(t.dates[i - 1])}`;
-        // More spend is neither good nor bad by itself, so it stays neutral; for the rest up is good.
-        if (s.key !== 'adSpend') tone = pct >= 0 ? 'up' : 'down';
-      } else if (i === 0) change = 'First day shown';
-      single = { value: s.text[i], change, tone };
-    }
-    return {
-      x, date, rows, single, flip: x > 62,
-      dots: t.series.map((s) => ({ key: s.key, color: s.color, y: s.ys[i] })),
-      aria: `${date}: ${rows.map((r) => `${r.label} ${r.value}`).join(', ')}`,
-    };
-  });
-  /** Pointer over the chart: pick the nearest day in view (and stretch the zoom selection while dragging). */
-  trendPointer(event: MouseEvent) {
-    const day = this.dayAt(event.clientX);
-    if (day === null) return;
-    this.cancelZoomIdle();
-    this.trendHover.set(day);
-  }
-
-  // ---- Zoom: drag across days to look closer; Escape, a drag across everything, or 2.8s away from the chart resets ----
-  /** Days in view as a (possibly fractional, while animating) index range; null = the whole period. */
-  /** Changes only when the days themselves change (not when a metric is ticked), so ticking a metric keeps the zoom. */
-  private readonly trendDatesKey = computed(() => this.trend()?.dates.join(',') ?? '');
-  private readonly zoomRange = signal<{ lo: number; hi: number } | null>(null);
-  readonly trendView = computed(() => {
-    const last = Math.max(1, (this.trend()?.dates.length ?? 1) - 1);
-    const z = this.zoomRange();
-    return z && z.lo >= 0 && z.hi <= last && z.hi > z.lo ? z : { lo: 0, hi: last };
-  });
-  readonly trendZoomed = computed(() => {
-    const t = this.trend();
-    const v = this.trendView();
-    return !!t && t.dates.length > 2 && (v.lo > 0.01 || v.hi < t.dates.length - 1 - 0.01);
-  });
-  readonly zoomLabel = computed(() => {
-    const t = this.trend();
-    if (!t) return '';
-    const v = this.trendView();
-    const a = Math.round(v.lo);
-    const b = Math.round(v.hi);
-    return `${this.dayLabel(t.dates[a])} to ${this.dayLabel(t.dates[b])} · ${b - a + 1} days`;
-  });
-  /** Day labels under the chart for the days in view, about eight of them. */
-  readonly trendLabels = computed(() => {
-    const t = this.trend();
-    if (!t) return [];
-    if (t.dates.length === 1) return [{ i: 0, x: 50, text: this.dayLabel(t.dates[0]) }];
-    const { lo, hi } = this.trendView();
-    const first = Math.ceil(lo - 1e-6);
-    const last = Math.floor(hi + 1e-6);
-    const step = Math.max(1, Math.ceil((last - first + 1) / 8));
-    const out: { i: number; x: number; text: string }[] = [];
-    for (let i = first; i <= last; i += step) out.push({ i, x: this.xPct(i, lo, hi), text: this.dayLabel(t.dates[i]) });
-    return out;
-  });
-  /** The drag selection, in % of the plot width; null when not dragging. */
-  readonly brush = signal<{ left: number; width: number } | null>(null);
-  private brushFrom = -1;
-  private brushTo = -1;
-  private zoomIdle?: ReturnType<typeof setTimeout>;
-  private zoomAnim = 0;
-  private readonly brushMove = (event: MouseEvent) => {
-    const day = this.dayAt(event.clientX, true);
-    if (day === null) return;
-    this.brushTo = day;
-    this.paintBrush();
-  };
-  private readonly brushEnd = () => {
-    document.removeEventListener('mousemove', this.brushMove);
-    document.removeEventListener('mouseup', this.brushEnd);
-    const from = Math.min(this.brushFrom, this.brushTo);
-    const to = Math.max(this.brushFrom, this.brushTo);
-    this.brush.set(null);
-    this.brushFrom = this.brushTo = -1;
-    if (from < 0 || to - from < 1) return; // a click, not a drag
-    const { lo, hi } = this.trendView();
-    // dragging across every day in view = "show me everything again"
-    if (from <= Math.ceil(lo - 1e-6) && to >= Math.floor(hi + 1e-6)) { this.resetZoom(); return; }
-    this.animateZoom(from, to);
-  };
-  private xPct(i: number, lo: number, hi: number) { return ((i - lo) / (hi - lo)) * 100; }
-  /** The day nearest a screen x, among the days in view; with clamp, a point left or right of the chart picks the edge day. */
-  private dayAt(clientX: number, clamp = false): number | null {
-    const t = this.trend();
-    const box = this.plot()?.nativeElement;
-    if (!t || !box || !t.dates.length) return null;
-    const rect = box.getBoundingClientRect();
-    if (rect.width <= 0) return null;
-    let f = (clientX - rect.left) / rect.width;
-    if (clamp) f = Math.min(1, Math.max(0, f));
-    const { lo, hi } = this.trendView();
-    const first = Math.ceil(lo - 1e-6);
-    const last = Math.floor(hi + 1e-6);
-    return Math.min(last, Math.max(first, Math.round(lo + f * (hi - lo))));
-  }
-  private paintBrush() {
-    const { lo, hi } = this.trendView();
-    const a = this.xPct(Math.min(this.brushFrom, this.brushTo), lo, hi);
-    const b = this.xPct(Math.max(this.brushFrom, this.brushTo), lo, hi);
-    this.brush.set({ left: a, width: Math.max(0.4, b - a) });
-  }
-  brushStart(event: MouseEvent) {
-    if (event.button !== 0 || (this.trend()?.dates.length ?? 0) < 3) return;
-    const day = this.dayAt(event.clientX);
-    if (day === null) return;
-    event.preventDefault(); // no text selection while dragging
-    (event.currentTarget as HTMLElement).focus({ preventScroll: true });
-    this.brushFrom = this.brushTo = day;
-    this.paintBrush();
-    document.addEventListener('mousemove', this.brushMove);
-    document.addEventListener('mouseup', this.brushEnd);
-  }
-  /** Glide from the current view to [lo, hi] in about 0.35s (instantly when the device asks for less motion). */
-  private animateZoom(lo: number, hi: number, done?: () => void) {
-    cancelAnimationFrame(this.zoomAnim);
-    const from = this.trendView();
-    const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (still || typeof requestAnimationFrame === 'undefined') { this.zoomRange.set({ lo, hi }); done?.(); return; }
-    const start = performance.now();
-    const step = (now: number) => {
-      const k = Math.min(1, (now - start) / 350);
-      const e = 1 - Math.pow(1 - k, 3);
-      this.zoomRange.set({ lo: from.lo + (lo - from.lo) * e, hi: from.hi + (hi - from.hi) * e });
-      if (k < 1) this.zoomAnim = requestAnimationFrame(step);
-      else done?.();
-    };
-    this.zoomAnim = requestAnimationFrame(step);
-  }
-  resetZoom() {
-    this.cancelZoomIdle();
-    if (!this.trendZoomed()) { this.zoomRange.set(null); return; }
-    const last = (this.trend()?.dates.length ?? 1) - 1;
-    this.animateZoom(0, last, () => this.zoomRange.set(null));
-  }
-  cancelZoomIdle() { clearTimeout(this.zoomIdle); }
-  /** Pointer left the chart: hide the card, and if zoomed go back to all days after 2.8s unless it comes back. */
-  trendLeave() {
-    this.trendHover.set(-1);
-    this.cancelZoomIdle();
-    if (this.trendZoomed() && !this.brush()) this.zoomIdle = setTimeout(() => this.resetZoom(), 2800);
-  }
-  /** A click anywhere outside the chart zooms back out to every day. */
-  @HostListener('document:mousedown', ['$event'])
-  clickAway(event: MouseEvent) {
-    if (!this.trendZoomed()) return;
-    const box = this.plot()?.nativeElement;
-    if (box && event.target instanceof Node && box.contains(event.target)) return;
-    this.resetZoom();
-  }
-  @HostListener('document:keydown.escape')
-  escapeZoom() { if (this.trendZoomed() || this.brush()) { this.brushFrom = -1; this.brushEnd(); this.resetZoom(); } }
-  /** Arrow keys walk the days when the chart has focus; Escape hides the card. */
-  trendKey(event: KeyboardEvent) {
-    const t = this.trend();
-    if (!t) return;
-    const { lo, hi } = this.trendView();
-    const first = Math.ceil(lo - 1e-6);
-    const last = Math.min(t.dates.length - 1, Math.floor(hi + 1e-6));
-    const cur = this.trendHover();
-    let next = cur;
-    if (event.key === 'ArrowRight') next = cur < first || cur > last ? last : Math.min(last, cur + 1);
-    else if (event.key === 'ArrowLeft') next = cur < first || cur > last ? last : Math.max(first, cur - 1);
-    else if (event.key === 'Home') next = first;
-    else if (event.key === 'End') next = last;
-    else if (event.key === 'Escape') next = this.trendZoomed() ? cur : -1; // when zoomed, Escape zooms out (escapeZoom)
-    else return;
-    event.preventDefault();
-    this.trendHover.set(next);
-  }
   isTrendOn(key: TrendKey) { return this.trendOn().includes(key); }
   toggleTrend(key: TrendKey) {
     const current = this.trendOn();
@@ -931,11 +562,6 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
       this.ui.focusedBrand();
       if (this.initialized) void this.load(this.selectedPeriod() || undefined);
     });
-    // A new period, brand or campaign scope starts with every day in view.
-    effect(() => {
-      this.trendDatesKey();
-      untracked(() => { cancelAnimationFrame(this.zoomAnim); this.zoomRange.set(null); this.trendHover.set(-1); });
-    });
     // Keep plotSize equal to the chart box on screen, so the line is drawn in real pixels.
     effect((onCleanup) => {
       const box = this.plot()?.nativeElement;
@@ -959,13 +585,7 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit() { this.initialized = true; await this.load(); }
-  ngOnDestroy() {
-    this.stopResize();
-    this.cancelZoomIdle();
-    cancelAnimationFrame(this.zoomAnim);
-    document.removeEventListener('mousemove', this.brushMove);
-    document.removeEventListener('mouseup', this.brushEnd);
-  }
+  ngOnDestroy() { this.stopResize(); }
   isAdmin() { return this.auth.can('deleteData'); }
   canUpload() { return this.auth.can('upload'); }
   sheetLabel(type: CampaignSheetFilter) { return SHEET_LABELS[type] ?? type; }
@@ -1144,11 +764,11 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     this.compareSet.update((current) => { const next = new Set(current); if (!next.delete(name)) next.add(name); return next; });
   }
 
-  /** Smooth SVG path for one metric; spend and sales share one scale so they compare. */
-  sparkPath(daily: CampaignDailyRow[], key: 'sales' | 'adSpend') {
+  /** SVG polyline points for one metric; spend and sales share one scale so they compare. */
+  sparkPoints(daily: CampaignDailyRow[], key: 'sales' | 'adSpend') {
     if (daily.length < 2) return '';
     const max = Math.max(1, ...daily.map((d) => Math.max(d.sales, d.adSpend)));
-    return smoothPath(daily.map((d, i): [number, number] => [(i / (daily.length - 1)) * 300, 66 - (d[key] / max) * 62]));
+    return daily.map((d, i) => `${((i / (daily.length - 1)) * 300).toFixed(1)},${(66 - (d[key] / max) * 62).toFixed(1)}`).join(' ');
   }
 
   async changePeriod(periodKey: string) { this.collapse(); await this.load(periodKey, false); }

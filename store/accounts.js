@@ -1,9 +1,7 @@
 /**
  * User accounts.
  *   admin_users (Supabase) : id, email, password (bcrypt), role
- *   kv "userProfiles"      : { "<user id>": { name, brands: ["Brand", ...], active: true|false,
- *                              pages: { "<Brand>": ["overview", "sales", ...] } } }
- *   pages (Dec 2026): the tabs the person sees for each brand (config/pages.js). A brand with no entry shows every tab.
+ *   kv "userProfiles"      : { "<user id>": { name, brands: ["Brand", ...], active: true|false } }
  * A user with no profile yet counts as active, with no name and no brands.
  *
  * The validators below are plain functions (no Express, no database) so they can be tested on their own.
@@ -11,7 +9,6 @@
 const kv = require('./kv');
 const supabase = require('../db/supabase');
 const { getRolePermissions, getRoleLabels } = require('../config/permissions');
-const { PAGE_KEYS } = require('../config/pages');
 
 const PROFILES_KEY = 'userProfiles';
 const SESSION_PREFIX = 'session:';
@@ -26,19 +23,7 @@ function profileOf(userId) {
     name: typeof p.name === 'string' ? p.name : '',
     brands: Array.isArray(p.brands) ? p.brands.filter((b) => typeof b === 'string') : [],
     active: p.active !== false,
-    pages: readPages(p.pages),
   };
-}
-
-/** Stored pages map, cleaned: { brand: [known tab keys] }. Anything else is dropped. */
-function readPages(raw) {
-  const out = {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  for (const [brand, list] of Object.entries(raw)) {
-    if (typeof brand !== 'string' || !Array.isArray(list)) continue;
-    out[brand] = PAGE_KEYS.filter((k) => list.includes(k));
-  }
-  return out;
 }
 
 /** Merges `patch` into one user's profile and saves the whole map (one write at a time). */
@@ -112,26 +97,6 @@ function cleanBrands(list, knownBrands) {
   return { value: out };
 }
 
-/**
- * Per-brand tabs: { brand: [tab keys] }. Brands must be known (stored with their canonical spelling); tab keys
- * must be in PAGE_KEYS. A brand whose list holds every tab is dropped (no entry = every tab).
- * Returns { value } or { error }.
- */
-function cleanPages(input, knownBrands) {
-  if (input === undefined || input === null) return { value: {} };
-  if (typeof input !== 'object' || Array.isArray(input)) return { error: 'pages must be an object of brand: [tabs].' };
-  const byKey = new Map(knownBrands.map((b) => [b.toLowerCase(), b]));
-  const out = {};
-  for (const [raw, list] of Object.entries(input)) {
-    const canonical = byKey.get(String(raw).trim().toLowerCase());
-    if (!canonical) return { error: 'One of the brands is not a known brand.' };
-    if (!Array.isArray(list) || list.some((k) => !PAGE_KEYS.includes(k))) return { error: 'Unknown tab in the brand access list.' };
-    const keys = PAGE_KEYS.filter((k) => list.includes(k));
-    if (keys.length < PAGE_KEYS.length) out[canonical] = keys;
-  }
-  return { value: out };
-}
-
 function cleanRole(role) {
   if (!isKnownRole(role)) return { error: 'Choose a role from the list.' };
   return { value: role };
@@ -151,10 +116,8 @@ function validateNewUser(input, knownBrands) {
   const brands = cleanBrands(input.brands, knownBrands);
   if (brands.error) return brands;
   if (input.active !== undefined && typeof input.active !== 'boolean') return { error: 'active must be true or false.' };
-  const pages = cleanPages(input.pages, knownBrands);
-  if (pages.error) return pages;
   return {
-    value: { email, password: input.password, name: name.value, role: role.value, brands: brands.value, active: input.active !== false, pages: pages.value },
+    value: { email, password: input.password, name: name.value, role: role.value, brands: brands.value, active: input.active !== false },
   };
 }
 
@@ -179,11 +142,6 @@ function validateUserPatch(input, knownBrands) {
   if (input.active !== undefined) {
     if (typeof input.active !== 'boolean') return { error: 'active must be true or false.' };
     value.active = input.active;
-  }
-  if (input.pages !== undefined) {
-    const pages = cleanPages(input.pages, knownBrands);
-    if (pages.error) return pages;
-    value.pages = pages.value;
   }
   return { value };
 }
@@ -226,7 +184,6 @@ module.exports = {
   validateNewUser,
   validateUserPatch,
   validatePassword,
-  cleanPages,
   lastActiveAdminBlocked,
   roleOptions,
   MIN_PASSWORD,
