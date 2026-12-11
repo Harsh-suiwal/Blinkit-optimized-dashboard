@@ -9,6 +9,9 @@ import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
 import { FEEDER_CITY_MAP, feederCities } from '../core/feeder-map';
 import { ProductMonthsComponent } from './product-months.component';
+import { MonthlyPageComponent } from './monthly-page.component';
+import { MvRollComponent } from '../shared/mv-roll.component';
+import { MvBusyDirective } from '../shared/mv-busy.directive';
 import { DUPLICATE_UPLOAD, UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
 
 type ProductSortKey = 'productName' | 'revenue' | 'units' | 'orderCount' | 'avgOrderValue' | 'topCity';
@@ -18,8 +21,37 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
 
 @Component({
   selector: 'app-sales-page',
-  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent, UploadBoxComponent],
+  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent, UploadBoxComponent, MonthlyPageComponent, MvRollComponent, MvBusyDirective],
   template: `
+    @if (ui.modern()) {
+    <section class="mv-titlebar mv-chrome">
+      <div class="mv-title"><h1>{{ view() === 'months' ? 'Sales by month' : view() === 'product' ? 'Sales by product' : 'Sales by city' }}</h1><p>{{ lastUpdated() }}</p></div>
+      <div class="mv-strip" role="tablist" aria-label="View">
+        <button type="button" role="tab" [class.on]="view() === 'city'" [attr.aria-selected]="view() === 'city'" (click)="setView('city')">City wise</button>
+        <button type="button" role="tab" [class.on]="view() === 'product'" [attr.aria-selected]="view() === 'product'" (click)="setView('product')">Product wise</button>
+        <button type="button" role="tab" [class.on]="view() === 'months'" [attr.aria-selected]="view() === 'months'" (click)="setView('months')">Month by month</button>
+      </div>
+      @if (view() !== 'months' && (monthOptions().length || !noBrandData())) {
+        <label class="mv-pill mv-month" [title]="bannerTooltip() || 'Report month shown'"><span class="mv-pill-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg></span><mv-roll [v]="monthPillLabel()" /><svg class="mv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+          <select class="mv-overlay" aria-label="Report month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
+            <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
+            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+          </select>
+        </label>
+      }
+      @if (view() === 'city' && !noBrandData()) {
+        <label class="mv-pill mv-month" title="Feeder city"><span class="mv-pill-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6 -5.5 -6 -11a6 6 0 0 1 12 0c0 5.5 -6 11 -6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></span><span>{{ ui.focusedFeeder() || 'All feeders' }}</span><svg class="mv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+          <select class="mv-overlay" aria-label="Feeder city" [value]="ui.focusedFeeder()" (change)="selectFeeder($event)">
+            <option value="">All feeder cities</option>
+            @for (feeder of feederNames; track feeder) { <option [value]="feeder" [selected]="feeder === ui.focusedFeeder()">{{ feeder }}</option> }
+          </select>
+        </label>
+      }
+      @if (canUpload()) { <app-upload-box label="Upload Sales Report" accept=".xlsx" [run]="uploadRun" /> }
+      @if (!ui.presenting()) { <button type="button" class="mv-act mv-green" mvBusy title="Get sheet" aria-label="Get sheet" (click)="getSheet()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
+      @if (isAdmin()) { <button type="button" class="mv-act mv-red" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
+    </section>
+    } @else {
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ view() === 'months' ? 'Sales by month' : view() === 'product' ? 'Sales by product' : 'Sales by city' }}</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
@@ -28,9 +60,10 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
       </div>
     </header>
+    }
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
     @if (noBrandData()) {
-      @if (monthOptions().length) {
+      @if (monthOptions().length && !ui.modern()) {
         <section class="controls month-controls">
           <label class="filter-label" for="salesMonthEmpty">Report month</label>
           <select id="salesMonthEmpty" class="styled-select" aria-label="Report month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
@@ -44,6 +77,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     @if (brandChips().length && !ui.focusedBrand()) {
       <section class="brand-bar"><app-brand-filter [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
     }
+    @if (!ui.modern()) {
     <section class="controls">
       <div class="sheet-tabs" role="tablist">
         <button type="button" role="tab" class="sheet-tab" [class.active]="view() === 'city'" (click)="setView('city')">City wise</button>
@@ -61,7 +95,9 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
       @if (bannerTitle()) { <span class="month-banner" [title]="bannerTooltip()"><strong>{{ bannerTitle() }}</strong>@if (bannerDetail()) { <span class="muted"> · {{ bannerDetail() }}</span> }</span> }
     </section>
     }
+    }
     @if (view() === 'city') {
+    @if (!ui.modern()) {
     <section class="controls">
       <label class="filter-label" for="feederSelect">Feeder city</label>
       <select id="feederSelect" class="styled-select" [value]="ui.focusedFeeder()" (change)="selectFeeder($event)">
@@ -69,6 +105,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         @for (feeder of feederNames; track feeder) { <option [value]="feeder" [selected]="feeder === ui.focusedFeeder()">{{ feeder }}</option> }
       </select>
     </section>
+    }
     @if (ui.focusedFeeder()) {
       <section class="controls feeder-product-filter">
         <label for="feederProductFilter">Product breakdown</label>
@@ -89,6 +126,29 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
       @if (!feederCityTotals().length) { <p class="muted">No sales for this feeder's cities.</p> }
     </section>
     }
+    @if (ui.modern()) {
+    <!-- Modern: 4 pastel tiles + the top cities racing -->
+    <section class="mv-sales-top">
+      <div class="mv-kpis">
+        <div class="mv-kpi mv-sk mv-lav mv-rise" style="--d:.05s"><span class="mv-tile-lbl"><i aria-hidden="true">₹</i>{{ ui.focusedFeeder() ? 'Feeder revenue' : 'Revenue' }}</span><span class="mv-kpi-row"><b><mv-roll [v]="money(ui.focusedFeeder() ? feederSummary().revenue : summary().totalRevenue)" /></b><em>{{ filteredRows().length }} {{ filteredRows().length === 1 ? 'city' : 'cities' }}</em></span></div>
+        <div class="mv-kpi mv-sk mv-pink mv-rise" style="--d:.11s"><span class="mv-tile-lbl"><i aria-hidden="true">#</i>Units sold</span><span class="mv-kpi-row"><b><mv-roll [v]="(ui.focusedFeeder() ? feederSummary().units : summary().totalUnits).toLocaleString('en-IN')" /></b></span></div>
+        <div class="mv-kpi mv-sk mv-blue mv-rise" style="--d:.17s"><span class="mv-tile-lbl"><i aria-hidden="true">O</i>{{ ui.focusedFeeder() ? 'Product orders*' : 'Orders' }}</span><span class="mv-kpi-row"><b><mv-roll [v]="ui.focusedFeeder() ? (feederOrderMetricsReady() ? feederSummary().orders : 'N/A') : ordersLabel()" /></b>@if (!ui.focusedFeeder() && summary().totalOrders) {<em>AOV {{ money(summary().totalRevenue / summary().totalOrders, 0) }}</em>}</span></div>
+        <div class="mv-kpi mv-sk mv-mint mv-rise" style="--d:.23s"><span class="mv-tile-lbl"><i aria-hidden="true">★</i>{{ ui.focusedFeeder() ? 'Cities in feeder' : 'Top city' }}</span><span class="mv-kpi-row"><b><mv-roll [v]="ui.focusedFeeder() ? feederSummary().cities : (summary().topCity || '-')" /></b>@if (!ui.focusedFeeder() && topCities()[0]; as top) {<em>{{ top.sharePct }}%</em>}</span></div>
+      </div>
+      <div class="mv-card mv-dark mv-race">
+        <div class="mv-head"><h2>Top cities</h2><span class="mv-muted">share of revenue</span></div>
+        <div class="mv-race-rows" role="img" [attr.aria-label]="raceLabel()">
+          @for (c of topCities().slice(0, 5); track c.city; let i = $index) {
+            <div class="mv-race-row" aria-hidden="true">
+              <span class="mv-race-n">{{ c.city }}</span>
+              <span class="mv-race-track"><i [style.width.%]="raceWidth(c.sharePct)" [style.background]="raceColors[i]" [style.--d]="(0.15 + i * 0.08) + 's'"></i></span>
+              <b><mv-roll [v]="c.sharePct + '%'" /></b>
+            </div>
+          } @empty { <p class="mv-muted mv-center">No city sales yet.</p> }
+        </div>
+      </div>
+    </section>
+    } @else {
     <section class="cards">
       <div class="card"><div class="card-label">{{ ui.focusedFeeder() ? 'Feeder Revenue' : 'Total Revenue' }}</div><div class="card-value">{{ money(ui.focusedFeeder() ? feederSummary().revenue : summary().totalRevenue) }}</div></div>
       <div class="card"><div class="card-label">Total Units Sold</div><div class="card-value">{{ ui.focusedFeeder() ? feederSummary().units : summary().totalUnits }}</div></div>
@@ -110,6 +170,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         }
       </div>
     </section>
+    }
     <section class="legend">
       <span class="legend-item"><span class="dot dot-top"></span> Top 25%</span>
       <span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span>
@@ -200,7 +261,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
       @if (!listedProducts().length) { <p class="muted">No products found. Upload the sales report, or clear the search box.</p> }
     </section>
     } @else {
-    <app-product-months />
+    @if (ui.modern()) { <app-monthly-page [embedded]="true" /> } @else { <app-product-months /> }
     }
     }
     @if (clearOpen()) {
@@ -389,6 +450,20 @@ export class SalesPageComponent implements OnInit {
   // Deleting a city removes it for every brand, so it is only offered in the unfiltered view.
   isFocused() { return Boolean(this.ui.focusedBrand()) || Boolean(this.ui.focusedFeeder()); }
   ordersLabel() { return this.summary().totalOrders; }
+
+  // ===== Modern v3 (Dec 2026) =====
+  readonly raceColors = ['#FFD84D', '#F7D6DF', '#CFDCF4', '#DCEFE4', '#D9D6F5'];
+  /** The month pill: the chosen month, else the latest upload's period. */
+  monthPillLabel() {
+    const m = this.monthOptions().find((o) => o.monthKey === this.selectedMonth());
+    return m ? m.label : this.latestPeriod() || 'Latest upload';
+  }
+  /** Race bars: the top city fills the track, the rest relative to it. */
+  raceWidth(share: number) {
+    const top = this.topCities()[0]?.sharePct || 1;
+    return Math.max(4, (share / top) * 100);
+  }
+  raceLabel() { return this.topCities().slice(0, 5).map((c) => `${c.city} ${c.sharePct}%`).join(', ') + ' of revenue'; }
   sortBy(key: keyof CityRow) { this.sortAsc.set(this.sortKey() === key ? !this.sortAsc() : true); this.sortKey.set(key); }
   sortIndicator(key: keyof CityRow) { return this.sortKey() === key ? (this.sortAsc() ? '↑' : '↓') : ''; }
   feederCities(feeder: string) { return feederCities(feeder); }

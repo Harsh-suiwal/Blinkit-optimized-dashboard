@@ -1,10 +1,11 @@
-﻿import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+﻿import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { money, number } from '../core/formatters';
 import { MonthMetrics, SalesMonth, SalesMonthColumn, SalesMonthComparison } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
+import { MvRollComponent } from '../shared/mv-roll.component';
 
 type Metric = 'revenue' | 'orderCount' | 'units' | 'avgOrderValue';
 type SortKey = 'name' | 'change' | string; // string = a month key
@@ -29,14 +30,34 @@ const METRICS: { key: Metric; label: string }[] = [
 /** Month-on-month sales for the brand picked in the sidebar (or all brands combined). */
 @Component({
   selector: 'app-monthly-page',
-  imports: [UploadBoxComponent],
+  imports: [UploadBoxComponent, MvRollComponent],
   template: `
+    @if (ui.modern()) {
+    @if (!embedded()) {
+    <section class="mv-titlebar mv-chrome">
+      <div class="mv-title"><h1>Trends</h1><p>{{ brand() || 'All brands combined' }}</p></div>
+      @if (months().length) {
+        <div class="mv-strip" role="tablist" aria-label="Measure">
+          @for (option of metricOptions; track option.key) { <button type="button" role="tab" [class.on]="metric() === option.key" [attr.aria-selected]="metric() === option.key" (click)="metric.set(option.key)">{{ option.label }}</button> }
+        </div>
+      }
+      @if (isAdmin()) { <app-upload-box label="Upload monthly sales report" accept=".xlsx,.xls" [run]="uploadRun" /> }
+    </section>
+    } @else if (months().length) {
+    <section class="mv-subbar">
+      <div class="mv-strip" role="tablist" aria-label="Measure">
+        @for (option of metricOptions; track option.key) { <button type="button" role="tab" [class.on]="metric() === option.key" [attr.aria-selected]="metric() === option.key" (click)="metric.set(option.key)">{{ option.label }}</button> }
+      </div>
+    </section>
+    }
+    } @else {
     <header class="topbar">
       <div class="topbar-left"><div><h1>Trends</h1><span class="muted">{{ brand() || 'All brands combined' }}</span></div></div>
       @if (isAdmin()) {
         <div class="topbar-right"><app-upload-box label="Upload monthly sales report" accept=".xlsx,.xls" [run]="uploadRun" /></div>
       }
     </header>
+    }
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">
       {{ status() }}@if (undoSlot()) { <button type="button" class="link-btn" (click)="undoDelete()">Undo</button> }
     </div>
@@ -48,6 +69,32 @@ const METRICS: { key: Metric; label: string }[] = [
         @if (!isAdmin()) { <p class="muted">Ask an admin to upload the monthly reports.</p> }
       </section>
     } @else if (months().length) {
+      @if (ui.modern()) {
+      <!-- Modern: every month as a bar; tap up to 3 to compare. Month cards under it. -->
+      <section class="mv-card mv-tbars">
+        <div class="mv-head"><h2>{{ metricLabel() }} by month</h2><span class="mv-muted">Tap up to 3 months to compare</span></div>
+        <div class="mv-tb" role="group" aria-label="Months to compare">
+          @for (m of months(); track m.monthKey; let i = $index) {
+            <button type="button" class="mv-tb-col" [class.on]="isSelected(m.monthKey)" [attr.aria-pressed]="isSelected(m.monthKey)" [attr.aria-label]="m.label + ': ' + format(m[metric()])" (click)="pickMonth(m.monthKey)">
+              <span class="mv-tb-v">{{ compact(m[metric()]) }}</span>
+              <span class="mv-tb-track"><i [style.height.%]="allBarHeight(m[metric()])" [style.--d]="(i * 0.05) + 's'"></i></span>
+              <span class="mv-tb-l">{{ shortMonth(m.monthKey) }}{{ m.partial ? '*' : '' }}</span>
+            </button>
+          }
+        </div>
+      </section>
+      <section class="mv-mcards">
+        @for (m of columns(); track m.monthKey; let i = $index) {
+          <div class="mv-mcard mv-sk mv-rise" [class.mv-lav]="i % 3 === 0" [class.mv-pink]="i % 3 === 1" [class.mv-blue]="i % 3 === 2" [style.--d]="(i * 0.06) + 's'">
+            <span class="mv-tile-lbl">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</span>
+            <span class="mv-kpi-row"><b><mv-roll [v]="format(m[metric()])" /></b>
+              @if (i > 0) { <em [class.mv-up]="(monthChange(i) ?? 0) > 0" [class.mv-down]="(monthChange(i) ?? 0) < 0"><mv-roll [v]="arrow(monthChange(i)) + changeText(monthChange(i), true)" /></em> } @else { <em class="mv-quiet">Start</em> }
+            </span>
+            <span class="mv-mcard-sub">{{ money(m.revenue, 0) }} · {{ number(m.orderCount) }} orders · {{ number(m.units) }} units</span>
+          </div>
+        }
+      </section>
+      } @else {
       <section class="controls month-controls">
         <div class="month-chips" role="group" aria-label="Months to compare">
           @for (m of months(); track m.monthKey) {
@@ -61,7 +108,9 @@ const METRICS: { key: Metric; label: string }[] = [
         </div>
       </section>
       @if (columns().length === 1) { <p class="muted brand-note">Select another month to compare it with {{ columns()[0].label }}.</p> }
+      }
 
+      @if (!ui.modern()) {
       <section class="cards month-cards">
         @for (m of columns(); track m.monthKey; let i = $index) {
           <div class="card month-card">
@@ -82,8 +131,10 @@ const METRICS: { key: Metric; label: string }[] = [
           </div>
         }
       </section>
+      }
 
       @if (columns().length) {
+        @if (!ui.modern()) {
         <section class="overview-section" aria-labelledby="mcChart">
           <div class="overview-head"><div><h2 id="mcChart">{{ metricLabel() }} by month</h2></div></div>
           <div class="month-bars" role="img" [attr.aria-label]="chartLabel()">
@@ -97,6 +148,7 @@ const METRICS: { key: Metric; label: string }[] = [
           </div>
           @if (hasPartial()) { <p class="muted overview-footnote">* Partial month: the uploaded orders don't cover every day of that month, so compare it with care.</p> }
         </section>
+        }
 
         <section class="table-wrap compare-table">
           <h3>Cities</h3>
@@ -111,7 +163,7 @@ const METRICS: { key: Metric; label: string }[] = [
               @for (row of cityRows(); track row.key) {
                 <tr>
                   <td>{{ row.name }}</td>
-                  @for (m of columns(); track m.monthKey) { <td>{{ format(row.values[m.monthKey]) }}</td> }
+                  @for (m of columns(); track m.monthKey) { <td [style.background-image]="ui.modern() ? heat(row.values[m.monthKey], cityMax()) : null">{{ format(row.values[m.monthKey]) }}</td> }
                   @if (columns().length > 1) { <td><span class="delta" [class.up]="row.isNew || (row.change ?? 0) > 0" [class.down]="(row.change ?? 0) < 0">{{ row.isNew ? 'New' : changeText(row.change, true) }}</span></td> }
                 </tr>
               }
@@ -132,7 +184,7 @@ const METRICS: { key: Metric; label: string }[] = [
               @for (row of productRows(); track row.key) {
                 <tr>
                   <td>{{ row.name }}@if (row.sub) { <span class="muted"> ({{ row.sub }})</span> }</td>
-                  @for (m of columns(); track m.monthKey) { <td>{{ format(row.values[m.monthKey]) }}</td> }
+                  @for (m of columns(); track m.monthKey) { <td [style.background-image]="ui.modern() ? heat(row.values[m.monthKey], productMax()) : null">{{ format(row.values[m.monthKey]) }}</td> }
                   @if (columns().length > 1) { <td><span class="delta" [class.up]="row.isNew || (row.change ?? 0) > 0" [class.down]="(row.change ?? 0) < 0">{{ row.isNew ? 'New' : changeText(row.change, true) }}</span></td> }
                 </tr>
               }
@@ -177,6 +229,54 @@ export class MonthlyPageComponent {
   readonly money = money;
   readonly number = number;
   private requestId = 0;
+
+  // ===== Modern v3 (Dec 2026) =====
+  /** Shown inside Sales > Month by month (Modern): no title row of its own. */
+  readonly embedded = input(false);
+  readonly allMax = computed(() => Math.max(0, ...this.months().map((m) => m[this.metric()])));
+  readonly cityMax = computed(() => this.heatMax(this.cityRows()));
+  readonly productMax = computed(() => this.heatMax(this.productRows()));
+
+  /** Modern bars: tapping adds a month; a 4th drops the earliest picked one. Tapping a picked month removes it (one stays). */
+  pickMonth(monthKey: string) {
+    const current = this.selected();
+    if (!current.includes(monthKey) && current.length >= 3) {
+      this.selected.set([...current.slice(1), monthKey].sort());
+      void this.refreshComparison();
+      return;
+    }
+    this.toggleMonth(monthKey);
+  }
+
+  allBarHeight(value: number) {
+    const max = this.allMax();
+    return max > 0 ? Math.max(3, Math.round((value / max) * 100)) : 0;
+  }
+
+  /** ₹5.5L / 1.2k: short labels over the bars. */
+  compact(value: number) {
+    const metric = this.metric();
+    const rupee = metric === 'revenue' || metric === 'avgOrderValue' ? '₹' : '';
+    const abs = Math.abs(value);
+    if (abs >= 10000000) return `${rupee}${(value / 10000000).toFixed(1)}Cr`;
+    if (abs >= 100000) return `${rupee}${(value / 100000).toFixed(1)}L`;
+    if (abs >= 1000) return `${rupee}${(value / 1000).toFixed(1)}k`;
+    return `${rupee}${Math.round(value)}`;
+  }
+
+  arrow(change: number | null) { return change === null || change === 0 ? '' : change > 0 ? '↗ ' : '↘ '; }
+
+  /** Heat table cell: a lavender wash, stronger for bigger values (Modern only). */
+  heat(value: number | undefined, max: number) {
+    if (!value || max <= 0) return null;
+    const c = `rgba(110, 106, 192, ${(0.06 + 0.3 * (value / max)).toFixed(3)})`;
+    return `linear-gradient(${c}, ${c})`;
+  }
+
+  private heatMax(rows: { values: Record<string, number> }[]) {
+    const keys = this.columns().map((m) => m.monthKey);
+    return Math.max(0, ...rows.flatMap((r) => keys.map((k) => r.values[k] ?? 0)));
+  }
 
   readonly columns = computed<SalesMonthColumn[]>(() => this.comparison()?.months ?? []);
   readonly metricLabel = computed(() => METRICS.find((m) => m.key === this.metric())?.label ?? 'Revenue');

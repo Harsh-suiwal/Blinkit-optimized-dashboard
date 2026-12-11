@@ -1,0 +1,40 @@
+[33m3ff1477[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/ui-rework-backup[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mui-rework-backup[m[33m)[m Modern dashboard
+[33m0608159[m modern theme update
+[33m6773aa1[m Frontend Loaded 7-12-2026
+[33ma02faf7[m idk
+[33mada795e[m uploads redesign
+[33m984e3ed[m user tab ui redesign
+[33mdfd654e[m ccity map
+[33mc70dbd6[m Day vise calenderfor revenue
+[33m7e49f75[m Revenue UI upgrade in Pro-Dark mode
+[33mb37f6d9[m[33m ([m[1;32mv8-pro[m[33m)[m Upload UI upgrade
+[33mfecef2a[m Notes Section
+[33m91b7f6b[m Fixed sales data deletion
+[33mb387efe[m sales data clearning issue
+[33m96c3bf7[m[33m ([m[1;31morigin/v8-mod[m[33m, [m[1;32mv8-mod[m[33m)[m .ad-trend-note adjusted margin
+[33md0ecd5f[m Adjusted Styles
+[33m928a66d[m Profit tab multi Graph
+[33mc1b88ce[m Merge branch 'v8-mod'
+[33m2de57cc[m Updated reports, uploads, users, wording more professional
+[33m8396496[m Add users
+[33m82d4b6f[m role based table interface
+[33md405d5d[m Merge v8-mod into main
+[33mdd3b732[m Role config done
+[33mf72364b[m Align route and permission documentation
+[33m0f828c8[m Harden first-admin seeding
+[33md337fa8[m Product ready 19-11
+[33m69c6a7b[m Why requests dont update automatically!
+[33md96899d[m better stratergy tab
+[33mde59d81[m stratergy tab still...
+[33ma68ce43[m AI model works for stratergy but rate limited
+[33m486da90[m Open AI stratergy giving
+[33m68d5a12[m New User functionality added!
+[33m319e8b0[m Step 13: Add no brand assigned screen to app shell
+[33m196e371[m Step 12 (client): Add addBrand and removeBrand to api.service.ts
+[33mc801535[m Step 11: Refresh access on navigation and focus
+[33m48159e4[m Step 9: Update page components with permission checks
+[33m9c6b5b6[m Step 8: Update profile page with roleLabel
+[33md03856b[m Step 7: Update app-shell with permissions, visibleBrands, and enforceBrand
+[33mb5f5c44[m Step 6: Update app.routes.ts with permGuard and users route
+[33m19a842b[m Step 5: Add can(key) permission method to auth.service.ts
+[33mf9489e8[m Step 4: Add users API methods to api.service.ts

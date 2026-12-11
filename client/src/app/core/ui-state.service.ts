@@ -1,5 +1,5 @@
 ﻿import { DOCUMENT } from '@angular/common';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 
 const THEME_KEY = 'blinkitTheme';
 const SIDEBAR_WIDTH_KEY = 'blinkitSidebarWidth';
@@ -9,12 +9,22 @@ const BRAND_FILTER_KEY = 'blinkitBrandFilter';
 const FEEDER_FILTER_KEY = 'blinkitFeederFilter';
 const LOOK_KEY = 'blinkitLook';
 
+export type Look = 'pro' | 'glass' | 'modern';
+function readLook(saved: string): Look {
+  return saved === 'glass' || saved === 'modern' ? saved : 'pro';
+}
+
 @Injectable({ providedIn: 'root' })
 export class UiStateService {
   private readonly document = inject(DOCUMENT);
   readonly theme = signal(this.read(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-  /** 'pro' (flat, the default) or 'glass' (the original design). Sets <html data-look>; see the Pro look block in style.css. */
-  readonly look = signal<'pro' | 'glass'>(this.read(LOOK_KEY) === 'glass' ? 'glass' : 'pro');
+  /**
+   * 'pro' (flat, the default), 'glass' (the original design) or 'modern' (Dec 2026, light only, top bar instead of the sidebar).
+   * Sets <html data-look>; Modern is the Pro look underneath plus data-skin="modern" (see the Modern v3 block at the end of style.css).
+   */
+  readonly look = signal<Look>(readLook(this.read(LOOK_KEY)));
+  /** True in the Modern look: pages show their Modern layout and the shell shows the top bar. */
+  readonly modern = computed(() => this.look() === 'modern');
   readonly sidebarWidth = signal(Number(this.read(SIDEBAR_WIDTH_KEY)) || 220);
   readonly collapsed = signal(this.read(SIDEBAR_COLLAPSED_KEY) === '1');
   readonly focusedProduct = signal(this.read(PRODUCT_FOCUS_KEY));
@@ -48,10 +58,11 @@ export class UiStateService {
     this.applyTheme(theme);
   }
 
-  setLook(look: 'pro' | 'glass') {
+  setLook(look: Look) {
     this.look.set(look);
     localStorage.setItem(LOOK_KEY, look);
     this.applyLook(look);
+    this.applyTheme(this.theme());
   }
 
   setSidebarWidth(width: number) {
@@ -120,12 +131,16 @@ export class UiStateService {
     if (this.fullscreenEntered && !this.document.fullscreenElement) this.stopPresenting();
   }
 
-  private applyLook(look: string) {
-    this.document.documentElement.setAttribute('data-look', look);
+  private applyLook(look: Look) {
+    const root = this.document.documentElement;
+    root.setAttribute('data-look', look === 'modern' ? 'pro' : look);
+    if (look === 'modern') root.setAttribute('data-skin', 'modern');
+    else root.removeAttribute('data-skin');
   }
 
+  /** Modern is light only: the saved light / dark choice is kept for Pro and Glass. */
   private applyTheme(theme: string) {
-    this.document.documentElement.setAttribute('data-theme', theme);
+    this.document.documentElement.setAttribute('data-theme', this.look() === 'modern' ? 'light' : theme);
   }
 
   private applySidebarWidth(width: number) {

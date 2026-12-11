@@ -5,6 +5,8 @@ import { AuthService } from '../core/auth.service';
 import { BrandReport } from '../core/models';
 import { REPORT_SECTIONS, ReportInputs, ReportSettings, availableSections, emptyInputs, renderReport } from '../core/report-render';
 import { UiStateService } from '../core/ui-state.service';
+import { MvBusyDirective } from '../shared/mv-busy.directive';
+import { MvRollComponent } from '../shared/mv-roll.component';
 
 type InputGroup = 'price' | 'availability' | 'decisions';
 
@@ -15,7 +17,20 @@ type InputGroup = 'price' | 'availability' | 'decisions';
  */
 @Component({
   selector: 'app-reports-page',
+  imports: [MvRollComponent, MvBusyDirective],
   template: `
+    @if (ui.modern()) {
+    <section class="mv-titlebar mv-chrome report-controls">
+      <div class="mv-title"><h1>Reports</h1><p>{{ brand() ? brand() + ' · a client-ready deck from your uploads' : 'Select a brand' }}</p></div>
+      @if (data()) {
+        <div class="mv-strip" role="radiogroup" aria-label="Start from">
+          <button type="button" role="radio" [class.on]="!includeProfit()" [attr.aria-checked]="!includeProfit()" (click)="includeProfit.set(false)" title="No profit or cost pages: safe to send to the client">Client</button>
+          @if (isAdmin()) { <button type="button" role="radio" [class.on]="includeProfit()" [attr.aria-checked]="includeProfit()" (click)="includeProfit.set(true)" title="Adds the profit and cost pages, for your team">Internal</button> }
+        </div>
+        <button type="button" class="mv-pill mv-pdf" mvBusy (click)="print()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg><span>PDF · <mv-roll [v]="pageCount()" /> pages</span></button>
+      }
+    </section>
+    } @else {
     <header class="topbar report-controls">
       <div class="topbar-left"><div><h1>Brand Reports</h1><span class="muted">{{ brand() || 'Select a brand' }}</span></div></div>
       @if (data()) {
@@ -23,6 +38,7 @@ type InputGroup = 'price' | 'availability' | 'decisions';
       }
     </header>
 
+    }
     @if (!brand()) {
       <section class="overview-empty report-controls"><h2>Select a Brand</h2><p class="muted">Each report is dedicated to a single brand. Please select one from the sidebar.</p></section>
     } @else {
@@ -157,9 +173,15 @@ export class ReportsPageComponent {
   readonly productNames = computed(() => (this.data()?.sales?.rows ?? []).map((r) => r.name));
   /** The finished report. Every figure and text in it is escaped by renderReport, so it is safe to show as HTML. */
   readonly html = computed(() => {
-    const d = this.data();
-    return d ? this.sanitizer.bypassSecurityTrustHtml(renderReport(d, this.settings())) : '';
+    const raw = this.raw();
+    return raw ? this.sanitizer.bypassSecurityTrustHtml(raw) : '';
   });
+  private readonly raw = computed(() => {
+    const d = this.data();
+    return d ? renderReport(d, this.settings()) : '';
+  });
+  /** Modern: the page count on the PDF button (one <section class="rs"> per page). */
+  readonly pageCount = computed(() => (this.raw().match(/<section class="rs[ "]/g) ?? []).length);
 
   constructor() {
     effect(() => {

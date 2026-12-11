@@ -1,5 +1,7 @@
 ﻿import { Component, ElementRef, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MvRollComponent } from '../shared/mv-roll.component';
+import { MvBusyDirective } from '../shared/mv-busy.directive';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { AdStockCheck, buildAdStockCheck, buildNonPerforming, NonPerformingCheck, readHiddenFeeders } from '../core/ad-stock-check';
@@ -34,8 +36,23 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
 
 @Component({
   selector: 'app-campaign-page',
-  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent, MvRollComponent, MvBusyDirective],
   template: `
+    @if (ui.modern()) {
+    <section class="mv-titlebar mv-chrome">
+      <div class="mv-title"><h1>Advertising</h1><p>{{ lastUpdated() }}</p></div>
+      @if (!noBrandData()) {
+        <label class="mv-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M21 21l-6 -6"/></svg><input type="search" aria-label="Search campaigns" placeholder="Search campaign" [ngModel]="query()" (ngModelChange)="query.set($event)"></label>
+        <div class="mv-strip" role="tablist" aria-label="Campaign type">@for (tab of sheetTabs; track tab) { <button type="button" role="tab" [class.on]="sheetType() === tab" [attr.aria-selected]="sheetType() === tab" (click)="changeSheetType(tab)">{{ sheetLabel(tab) }}</button> }</div>
+        <label class="mv-pill mv-month" title="Period"><span class="mv-pill-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg></span><mv-roll [v]="periodLabel()" /><svg class="mv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+          <select class="mv-overlay" aria-label="Period" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
+        </label>
+      }
+      @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
+      @if (isAdmin()) { <button type="button" class="mv-act mv-red" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
+      @if (!ui.presenting()) { <button type="button" class="mv-act mv-green" mvBusy title="Get sheet" aria-label="Get sheet" (click)="exportCampaign()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
+    </section>
+    } @else {
     <header class="topbar">
       <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
@@ -45,6 +62,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       </div>
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
+    }
     @if (pendingUpload(); as pending) {
       <section class="controls unresolved-panel">
         @if (currentItem(); as item) {
@@ -71,11 +89,13 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     @if (noBrandData()) {
       <app-brand-no-data tab="advertising" [brand]="ui.focusedBrand()" [canUpload]="canUpload()" />
     } @else {
+    @if (!ui.modern()) {
     <section class="controls campaign-controls">
       <label class="filter-label" for="periodSelect">Period</label>
       <select id="periodSelect" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
       <div class="sheet-tabs" role="tablist">@for (tab of sheetTabs; track tab) { <button type="button" role="tab" class="sheet-tab" [class.active]="sheetType() === tab" (click)="changeSheetType(tab)">{{ sheetLabel(tab) }}</button> }</div>
       <input id="campaignSearch" type="search" aria-label="Search campaigns" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search campaign...">    </section>
+    }
 
     @if (brandChips().length && !ui.focusedBrand()) {
       <section class="brand-bar"><app-brand-filter [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
@@ -86,6 +106,66 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     @if (focusNote()) { <p class="muted brand-note">{{ focusNote() }}</p> }
 
     @if (selection().count) { <p class="ad-scope-note">Showing {{ selection().count }} of {{ scopeTotal() }} ads</p> }
+    @if (ui.modern()) {
+    <!-- Modern: ROAS gauge, spend vs sales by day, wasted spend -->
+    <section class="mv-ads-top">
+      <div class="mv-card mv-ads mv-roas">
+        <div class="mv-head"><h2>ROAS</h2><span class="mv-tag mv-tag-black"><mv-roll [v]="number(totals().totalUnits)" /> sold</span></div>
+        <div class="mv-gauge">
+          <svg viewBox="0 0 240 132" role="img" [attr.aria-label]="'Return on ad spend ' + roas(totals().overallRoas)">
+            <defs><linearGradient id="mvag" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7FA6F5"/><stop offset="1" stop-color="#2F5FD0"/></linearGradient></defs>
+            <path d="M20 120A100 100 0 0 1 220 120" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="20" stroke-linecap="round"/>
+            <path class="mv-gauge-arc" [style.stroke-dasharray]="gaugeDash() + ' 400'" d="M20 120A100 100 0 0 1 220 120" fill="none" stroke="url(#mvag)" stroke-width="20" stroke-linecap="round"/>
+          </svg>
+          <div class="mv-gauge-v"><mv-roll [v]="roas(totals().overallRoas)" /></div>
+        </div>
+        <div class="mv-mini2">
+          <div><span>Spent</span><b><mv-roll [v]="money(totals().totalAdSpend, 0)" /></b></div>
+          <div><span>Sales</span><b><mv-roll [v]="money(totals().totalSales, 0)" /></b></div>
+        </div>
+      </div>
+      <div class="mv-card mv-daily">
+        <div class="mv-head"><h2>Spend vs sales, daily</h2><span class="mv-key"><i class="mv-key-bar"></i>Spend</span><span class="mv-key"><i class="mv-key-line"></i>Sales</span></div>
+        @if (dailyChart(); as c) {
+          <div class="mv-dplot">
+            <div class="mv-dy" aria-hidden="true"><span style="top:0">{{ money(c.top, 0) }}</span><span style="top:50%">{{ money(c.top / 2, 0) }}</span><span style="top:100%">₹0</span></div>
+            <div class="mv-dmain">
+              <div class="mv-darea">
+                <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+                  <defs><linearGradient id="mvsf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8F8BD3" stop-opacity=".25"/><stop offset="1" stop-color="#8F8BD3" stop-opacity="0"/></linearGradient></defs>
+                  @for (k of [c.key]; track k) { <g class="mv-draw"><path [attr.d]="c.area" fill="url(#mvsf)"/><path [attr.d]="c.line" fill="none" stroke="#6E6AC0" stroke-width="2.6" vector-effect="non-scaling-stroke"/></g> }
+                </svg>
+                <div class="mv-dcols" role="img" [attr.aria-label]="c.label">
+                  @for (d of c.days; track d.date; let i = $index) {
+                    <div class="mv-dcol">
+                      <i class="mv-dbar" [style.height.%]="d.h" [style.--d]="(i * 0.02) + 's'"></i>
+                      <span class="mv-ddot" [style.bottom.%]="d.sy"></span>
+                      <div class="mv-dtip"><div class="mv-tip-m">{{ d.label }}</div><div class="mv-tip-v"><i></i>{{ money(d.sales, 0) }} sales</div><div class="mv-tip-p"><i style="background:#F2A7BC"></i>{{ money(d.spend, 0) }} spent</div></div>
+                    </div>
+                  }
+                </div>
+              </div>
+              <div class="mv-dx" aria-hidden="true">@for (d of c.days; track d.date) { <span>{{ d.tick }}</span> }</div>
+            </div>
+          </div>
+        } @else { <p class="mv-muted mv-center">No daily data for this period.</p> }
+      </div>
+      <div class="mv-card mv-dark mv-wasted">
+        <div class="mv-head"><h2>Wasted ad spend</h2></div>
+        @if (wasteTiles(); as t) {
+          <div class="mv-wasted-v"><mv-roll [v]="money(t.total, 0)" /></div>
+          <div class="mv-wasted-bar"><i [style.width.%]="t.sharePct ?? 0"></i></div>
+          <p class="mv-muted">{{ t.sharePct === null ? 'n/a' : t.sharePct + '%' }} of {{ money(t.spend, 0) }} spent</p>
+          <div class="mv-wasted-rows">
+            <div><span>Out-of-stock products</span><b>{{ stockRows().length ? money(t.outSpend, 0) : 'n/a' }}</b></div>
+            <div><span>Weak keywords</span><b>{{ money(t.keywordSpend, 0) }}</b></div>
+            <div><span>Weak campaigns</span><b>{{ money(t.campaignSpend, 0) }}</b></div>
+          </div>
+          <a class="mv-pill mv-white" href="#adWasteTitle">See details</a>
+        }
+      </div>
+    </section>
+    } @else {
     <section class="cards campaign-kpis ad-kpis">
       <div class="card"><div class="card-label">Total Ad Spend</div><div class="card-value">{{ money(totals().totalAdSpend) }}</div></div>
       <div class="card"><div class="card-label">Impressions</div><div class="card-value">{{ number(totals().totalImpressions) }}</div></div>
@@ -128,6 +208,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       </div>
     </section>
 
+    }
     <section class="legend"><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span><span class="legend-item muted">Click a campaign for its keyword/category breakdown and daily trend.</span></section>
     @if (selection().count) {
       <section class="selection-bar" aria-live="polite">
@@ -476,6 +557,46 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
   readonly totals = computed<CampaignSummary>(() => this.summarise(this.scopeRows()));
   /** The trend chart: one point per day for the campaigns in scope. Positions are percentages of the plot box (0 to 100); the
    *  labels and dots are placed by percentage, and trendLines() turns the same points into pixels for the line. Null when there is nothing to draw. */
+  // ===== Modern v3 (Dec 2026) =====
+  /** ROAS gauge: 5x fills the half circle (314 = its length). */
+  readonly gaugeDash = computed(() => Math.round((Math.min(5, Math.max(0, this.totals().overallRoas ?? 0)) / 5) * 314));
+  /** Spend bars with the sales line over them, one column per day, for the campaigns in scope. */
+  readonly dailyChart = computed(() => {
+    const keys = new Set(this.scopeRows().map((row) => this.rowKey(row)));
+    const byDate = new Map<string, { spend: number; sales: number }>();
+    for (const p of this.daily()) {
+      if (!keys.has(p.key)) continue;
+      const d = byDate.get(p.date) ?? { spend: 0, sales: 0 };
+      d.spend += p.adSpend; d.sales += p.sales;
+      byDate.set(p.date, d);
+    }
+    const dates = Array.from(byDate.keys()).sort();
+    if (!dates.length) return null;
+    const max = Math.max(1, ...dates.map((d) => Math.max(byDate.get(d)!.spend, byDate.get(d)!.sales)));
+    const mag = Math.pow(10, Math.floor(Math.log10(max / 2)));
+    const top = ([1, 2, 2.5, 5, 10].map((x) => x * mag).find((x) => x * 2 >= max) ?? 10 * mag) * 2;
+    const n = dates.length;
+    const every = Math.ceil(n / 12);
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const days = dates.map((date, i) => {
+      const v = byDate.get(date)!;
+      const [, m, dd] = date.split('-').map(Number);
+      return { date, spend: v.spend, sales: v.sales, h: (v.spend / top) * 100, sy: (v.sales / top) * 100, label: `${dd} ${MONTHS[m - 1]}`, tick: i % every === 0 ? `${dd} ${MONTHS[m - 1]}` : '' };
+    });
+    const X = (i: number) => ((i + 0.5) / n) * 1000;
+    const pts = days.map((d, i) => ({ x: X(i), y: 100 - d.sy }));
+    const line = pts.reduce((acc, q, i) => {
+      if (i === 0) return `M${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+      const p = pts[i - 1];
+      const mx = ((p.x + q.x) / 2).toFixed(1);
+      return `${acc}C${mx} ${p.y.toFixed(1)} ${mx} ${q.y.toFixed(1)} ${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+    }, '');
+    return {
+      top, days, line, area: `${line}L${pts[n - 1].x.toFixed(1)} 100L${pts[0].x.toFixed(1)} 100Z`, key: `${this.selectedPeriod()}|${this.sheetType()}|${n}`,
+      label: `Daily ad spend and sales, ${days[0].label} to ${days[n - 1].label}`,
+    };
+  });
+
   readonly trend = computed(() => {
     const keys = new Set(this.scopeRows().map((row) => this.rowKey(row)));
     const byDate = new Map<string, { adSpend: number; sales: number; impressions: number; atc: number; qtySold: number }>();

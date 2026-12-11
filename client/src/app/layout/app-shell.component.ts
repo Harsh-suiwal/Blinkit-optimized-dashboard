@@ -1,4 +1,4 @@
-﻿import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
+﻿import { Component, HostListener, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api.service';
@@ -10,7 +10,52 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
   selector: 'app-shell',
   imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent],
   template: `
-    @if (!ui.presenting()) {
+    @if (ui.modern() && !ui.presenting()) {
+    <!-- Modern look (Dec 2026): a top bar instead of the sidebar. Brand pill, the six brand pages, Present and the user menu (other pages live there). -->
+    @for (k of [navTick()]; track k) { <span class="mv-loadbar" aria-hidden="true"></span> }
+    <header class="mv-top mv-chrome">
+      <label class="mv-brand" title="Brand">
+        <span class="mv-brand-av" aria-hidden="true">{{ brandInitial() }}</span>
+        <span class="mv-brand-name">{{ ui.focusedBrand() || 'All brands' }}</span>
+        <svg class="mv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+        <select class="mv-overlay" aria-label="Brand" [ngModel]="ui.focusedBrand()" (ngModelChange)="ui.setBrand($event)">
+          @if (auth.user()?.perms?.allBrands) { <option value="">All brands</option> }
+          @for (brand of selectableBrands(); track brand) { <option [value]="brand">{{ brand }}</option> }
+        </select>
+      </label>
+      <nav class="mv-nav" aria-label="Main">
+        <a routerLink="/overview" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg>Overview</a>
+        <a routerLink="/sales-performance" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16v-5"/><path d="M11 16v-9"/><path d="M16 16v-6"/></svg>Sales</a>
+        <a routerLink="/inventory" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9z"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>Stock</a>
+        <a routerLink="/campaign-analysis" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a3 3 0 0 1 0 6"/><path d="M12 8l4.5 -3.8a.9 .9 0 0 1 1.5 .7v12.2a.9 .9 0 0 1 -1.5 .7l-4.5 -3.8h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z"/></svg>Advertising</a>
+        <a routerLink="/monthly-comparison" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6 -6l4 4l8 -8"/><path d="M14 7h7v7"/></svg>Trends</a>
+        <a routerLink="/reports" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/></svg>Reports</a>
+      </nav>
+      <span class="mv-flex"></span>
+      <button type="button" class="mv-ic" title="Present (needs a brand)" aria-label="Present" [disabled]="!ui.focusedBrand()" (click)="ui.startPresenting()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18"/><path d="M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-10"/><path d="M12 16v4"/><path d="M9 20h6"/><path d="M8 12l3 -3l2 2l3 -3"/></svg></button>
+      <div class="mv-user">
+        <button type="button" class="mv-chip" aria-haspopup="menu" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">
+          <span class="mv-av" aria-hidden="true">{{ initials() }}</span>
+          <span class="mv-who"><b>{{ firstName() }}</b><small>{{ auth.user()?.roleLabel || auth.user()?.role }}</small></span>
+          <svg class="mv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+        </button>
+        @if (menuOpen()) {
+          <div class="mv-menu" role="menu" (click)="menuOpen.set(false)">
+            @if (auth.can('profit')) { <a role="menuitem" routerLink="/profit" routerLinkActive="on">Profit</a> }
+            <a role="menuitem" routerLink="/strategy" routerLinkActive="on">Strategy</a>
+            @if (auth.can('upload')) { <a role="menuitem" routerLink="/uploads" routerLinkActive="on">Uploads</a> }
+            @if (auth.can('manageUsers')) { <a role="menuitem" routerLink="/users" routerLinkActive="on">Users</a> }
+            <a role="menuitem" routerLink="/profile" routerLinkActive="on">Profile and look</a>
+            @if (ui.focusedBrand() && auth.can('deleteData')) { <button type="button" role="menuitem" class="mv-menu-danger" (click)="wipeFocusedBrand()">Delete {{ ui.focusedBrand() }} data…</button> }
+            <hr>
+            <button type="button" role="menuitem" (click)="auth.logout()">Log out</button>
+          </div>
+        }
+      </div>
+    </header>
+    }
+
+    @if (!ui.presenting() && !ui.modern()) {
     <nav class="sidebar" [class.collapsed]="ui.collapsed()">
       <div class="sidebar-focus sidebar-workspace">
         <label class="sidebar-focus-label" for="brandFocusSelect">Brand</label>
@@ -88,7 +133,7 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
       </header>
     }
 
-    <main class="main-content" [class.sidebar-collapsed]="ui.collapsed()" [class.presenting]="ui.presenting()">
+    <main class="main-content" [class.sidebar-collapsed]="ui.collapsed()" [class.presenting]="ui.presenting()" [class.mv-main]="ui.modern()">
       @if (noBrandAssigned()) {
         <section class="overview-empty no-brand">
           <h2>No brand assigned</h2>
@@ -110,6 +155,20 @@ export class AppShellComponent implements OnInit {
   readonly ui = inject(UiStateService);
   readonly brands = signal<string[]>([]);
   readonly leaderActive = signal(false);
+  /** Modern top bar: user menu open, and a counter that replays the loading bar on every page change. */
+  readonly menuOpen = signal(false);
+  readonly navTick = signal(0);
+  /** First name of the signed-in person (first word of their name, else the part of the email before the @). */
+  readonly firstName = computed(() => {
+    const u = this.auth.user();
+    return (u?.name || '').trim().split(/\s+/)[0] || (u?.email || '').split('@')[0] || 'You';
+  });
+  readonly initials = computed(() => {
+    const u = this.auth.user();
+    const words = (u?.name || '').trim().split(/\s+/).filter(Boolean);
+    const text = words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] || u?.email || '?').slice(0, 2);
+    return text.toUpperCase();
+  });
 
   /** Brands this account may pick. All brands for admin/moderator (brands is null). */
   readonly visibleBrands = computed(() => {
@@ -152,6 +211,11 @@ export class AppShellComponent implements OnInit {
 
   constructor() {
     effect(() => {
+      // Modern: a new brand replays the loading bar too.
+      this.ui.focusedBrand();
+      untracked(() => this.navTick.update((n) => n + 1));
+    });
+    effect(() => {
       // Re-read the brand list after an upload / clear, without a page reload.
       if (this.ui.lookupsVersion() > 0) void this.loadBrands();
     });
@@ -162,7 +226,10 @@ export class AppShellComponent implements OnInit {
     await this.loadBrands();
     this.enforceBrand();
     this.router.events.subscribe((event) => {
-      if (event instanceof NavigationEnd) void this.refreshAccess();
+      if (event instanceof NavigationEnd) {
+        this.navTick.update((n) => n + 1);
+        void this.refreshAccess();
+      }
     });
   }
 
@@ -180,6 +247,12 @@ export class AppShellComponent implements OnInit {
     await this.auth.loadSession();
     await this.loadBrands();
     this.enforceBrand();
+  }
+
+  /** Modern user menu: a click anywhere outside it closes it. */
+  @HostListener('document:click', ['$event'])
+  closeMenu(event: Event) {
+    if (this.menuOpen() && !(event.target as HTMLElement | null)?.closest('.mv-user')) this.menuOpen.set(false);
   }
 
   @HostListener('window:focus')

@@ -10,6 +10,8 @@ import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.c
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
 import { DUPLICATE_UPLOAD, UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
+import { MvRollComponent } from '../shared/mv-roll.component';
+import { MvBusyDirective } from '../shared/mv-busy.directive';
 
 const HIDDEN_FEEDERS_KEY = 'blinkitHiddenFeeders';
 // Column widths the user dragged to, saved in this browser (12 numbers in px, one per column). Absent = automatic sizing.
@@ -25,6 +27,12 @@ const STATUS_LABELS: Record<string, string> = {
   covered: 'Covered by Incoming', healthy: 'Healthy', nosales: 'No Recent Sales',
 };
 interface StatusOption { key: string; label: string; count: number; children?: StatusOption[]; }
+/** Modern look: each status's colour and short name (wall squares and chips). */
+const MV_STATUS: Record<string, { color: string; short: string }> = {
+  urgent: { color: '#D9531E', short: 'Urgent' }, now: { color: '#E8A317', short: 'Reorder now' }, out: { color: '#D64545', short: 'Out of stock' },
+  awaiting: { color: '#F08AA6', short: 'Awaiting' }, covered: { color: '#6E6AC0', short: 'Covered' }, healthy: { color: '#2E9E6A', short: 'Healthy' },
+  nosales: { color: '#A3A3AE', short: 'No sales' },
+};
 // The urgent statuses, in plain words, for the list under the "Products Needing Urgent Action" card.
 const URGENT_TAGS = [
   { key: 'urgent', label: 'Low stock' },
@@ -58,8 +66,33 @@ function readHiddenFeeders(): string[] {
 
 @Component({
   selector: 'app-inventory-page',
-  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent],
+  imports: [FormsModule, BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, UploadBoxComponent, MvRollComponent, MvBusyDirective],
   template: `
+    @if (ui.modern()) {
+    <section class="mv-titlebar mv-chrome">
+      <div class="mv-title"><h1>Stock</h1><p>{{ lastUpdated() }}</p></div>
+      <label class="mv-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M21 21l-6 -6"/></svg><input type="search" aria-label="Search products and warehouses" placeholder="Search" [ngModel]="query()" (ngModelChange)="query.set($event)"></label>
+      <div class="feeder-picker mv-feeder">
+        <button type="button" class="mv-pill mv-month" [attr.aria-expanded]="feederOpen()" (click)="feederOpen.set(!feederOpen())"><span class="mv-pill-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6 -5.5 -6 -11a6 6 0 0 1 12 0c0 5.5 -6 11 -6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></span><span>{{ shownFeederCount() === feederNames().length ? 'All feeders' : shownFeederCount() + ' of ' + feederNames().length + ' feeders' }}</span><svg class="mv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg></button>
+        @if (feederOpen()) {
+          <div class="feeder-menu" role="group" aria-label="Feeders shown">
+            <div class="feeder-menu-actions">
+              <button type="button" (click)="showAllFeeders()">Select all</button>
+              <button type="button" (click)="hideAllFeeders()">Clear all</button>
+            </div>
+            @for (name of feederNames(); track name) {
+              <label class="feeder-option"><input type="checkbox" [checked]="!isFeederHidden(name)" (change)="toggleFeeder(name)"><span>{{ name }}</span></label>
+            }
+            @if (!feederNames().length) { <p class="muted">No feeders in this report.</p> }
+          </div>
+        }
+      </div>
+      @if (canUpload()) { <app-upload-box label="Upload Inventory" accept=".xlsx" [run]="uploadRun" /> }
+      @if (isAdmin()) { <button type="button" class="mv-act mv-red" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
+      <button type="button" class="mv-ic" mvBusy title="Full report" aria-label="Full report" (click)="download('/api/export-all')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 17v-4"/><path d="M12 17v-6"/><path d="M15 17v-2"/></svg></button>
+      @if (!ui.presenting()) { <button type="button" class="mv-act mv-green" mvBusy title="Get sheet" aria-label="Get sheet" (click)="download('/api/export')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
+    </section>
+    } @else {
     <header class="topbar topbar-static">
       <div class="topbar-left"><div><h1>Stock</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
@@ -69,6 +102,7 @@ function readHiddenFeeders(): string[] {
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
       </div>
     </header>
+    }
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
 
     @if (noBrandData()) {
@@ -78,6 +112,41 @@ function readHiddenFeeders(): string[] {
       <section class="brand-bar"><app-brand-filter unit="units" [brands]="brandChips()" [selected]="ui.focusedBrand()" (select)="ui.setBrand($event)" /></section>
     }
 
+    @if (ui.modern()) {
+    <!-- Modern: stock health wall (one square per listing) + status chips, 3 tiles, what needs attention -->
+    <section class="mv-stock-top">
+      <div class="mv-card mv-wall-card">
+        <div class="mv-wall-side">
+          <div class="mv-wall-h"><h2>Stock health</h2><span><mv-roll [v]="searchedRows().length" /> listings</span></div>
+          <div class="mv-wall" role="img" [attr.aria-label]="wallLabel()">
+            @for (c of wallCells(); track $index) { <span class="mv-cell" [title]="c.t" [style.background]="c.bg" [style.opacity]="c.op" [style.--d]="c.d"></span> }
+          </div>
+        </div>
+        <div class="mv-wall-chips" role="group" aria-label="Filter by status">
+          <button type="button" class="mv-schip" [class.on]="!statusFilter()" [attr.aria-pressed]="!statusFilter()" (click)="statusFilter.set('')"><i style="background:#17171C"></i><span>All</span><b>{{ searchedRows().length }}</b></button>
+          @for (c of wallChips(); track c.key) {
+            <button type="button" class="mv-schip" [class.on]="statusFilter() === c.key" [attr.aria-pressed]="statusFilter() === c.key" (click)="statusFilter.set(statusFilter() === c.key ? '' : c.key)"><i [style.background]="c.color"></i><span>{{ c.label }}</span><b>{{ c.count }}</b></button>
+          }
+        </div>
+      </div>
+      <div class="mv-stiles">
+        <div class="mv-stile mv-sk mv-lav mv-rise" style="--d:.05s"><span>Stock</span><b><mv-roll [v]="summary().totalStock.toLocaleString('en-IN')" /></b></div>
+        <div class="mv-stile mv-sk mv-pink mv-rise" style="--d:.11s"><span>Sold, 30 days</span><b><mv-roll [v]="summary().totalUnitsSold30.toLocaleString('en-IN')" /></b></div>
+        <div class="mv-stile mv-sk mv-blue mv-rise" style="--d:.17s"><span>Products</span><b><mv-roll [v]="summary().productCount" /></b></div>
+      </div>
+      <div class="mv-card mv-dark mv-attn">
+        <div class="mv-head"><h2>Attention needed</h2><span class="mv-count"><mv-roll [v]="summary().lowOrOutCount" /></span></div>
+        <div class="mv-attn-list">
+          @for (p of urgentProducts().slice(0, 3); track p.productName; let i = $index) {
+            <div class="mv-attn-row" [title]="p.productName">
+              <span class="mv-attn-av" [style.background]="attnTints[i % 3]">{{ initials(p.productName) }}</span>
+              <span class="mv-attn-t"><b>{{ p.productName }}</b><small>@for (tag of p.tags; track tag.key) { <span class="mv-attn-tag" [class]="'status-' + tag.key">{{ tag.label }} · {{ tag.count }}</span> }</small></span>
+            </div>
+          } @empty { <p class="mv-muted mv-center">Nothing is low or out of stock.</p> }
+        </div>
+      </div>
+    </section>
+    } @else {
     <section class="cards">
       <div class="card"><div class="card-label">Units Sold (30 days)</div><div class="card-value">{{ summary().totalUnitsSold30 }}</div></div>
       <div class="card"><div class="card-label">Total Stock Available</div><div class="card-value">{{ summary().totalStock }}</div></div>
@@ -153,6 +222,7 @@ function readHiddenFeeders(): string[] {
           }
         }
       </section>
+    }
     }
     <section class="table-wrap table-wrap-page">
       <table id="productTable" class="stock-table" [class.manual]="colPx() !== null" [style.width.px]="tableWidth()">
@@ -316,6 +386,33 @@ export class InventoryPageComponent implements OnInit {
     return options;
   });
   readonly displayedRows = computed(() => this.filterRows());
+
+  // ===== Modern v3 (Dec 2026) =====
+  readonly attnTints = ['#F7D6DF', '#CFDCF4', '#F6E7C8'];
+  /** Status chips beside the wall: every status in view, most urgent first, with its colour. */
+  readonly wallChips = computed(() => {
+    const order = ['urgent', 'now', 'out', 'awaiting', 'covered', 'healthy', 'nosales'];
+    const counts = new Map<string, number>();
+    for (const row of this.searchedRows()) if (row.stockHealth) counts.set(row.stockHealth.key, (counts.get(row.stockHealth.key) ?? 0) + 1);
+    const picked = this.statusFilter();
+    return order.filter((k) => counts.has(k) || k === picked).map((key) => ({ key, label: MV_STATUS[key].short, color: MV_STATUS[key].color, count: counts.get(key) ?? 0 }));
+  });
+  /** One square per listing (up to 96), most urgent first; the picked status stays bright, the rest fade. */
+  readonly wallCells = computed(() => {
+    const picked = this.statusFilter();
+    const keys = picked ? (STATUS_GROUPS[picked] ?? [picked]) : null;
+    return [...this.searchedRows()].sort((a, b) => urgencyRank(a) - urgencyRank(b)).slice(0, 96).map((row, i) => {
+      const key = row.stockHealth?.key ?? (row.stockStatus === 'out' ? 'out' : row.stockStatus === 'low' ? 'now' : 'healthy');
+      const look = MV_STATUS[key] ?? MV_STATUS['healthy'];
+      return { bg: look.color, op: keys && !keys.includes(key) ? 0.18 : 1, d: `${(i * 0.008).toFixed(3)}s`, t: `${row.productName} · ${row.warehouseName}: ${row.stockHealth?.label ?? look.short}` };
+    });
+  });
+  readonly wallLabel = computed(() => `${this.searchedRows().length} listings: ` + this.wallChips().map((c) => `${c.count} ${c.label}`).join(', '));
+
+  initials(name: string) {
+    const words = name.replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
+  }
   readonly totals = computed(() => stockTotals(this.displayedRows()));
   readonly query = signal('');
   // Feeders (the report's warehouses) the user has switched off. Saved in this browser, so a new feeder shows by default.
