@@ -145,6 +145,10 @@ export interface ProductCitySalesRow extends CityRow {
 export interface CampaignPeriod {
   periodKey: string;
   periodLabel: string;
+  /** First and last day in the report, and the days between them without a row (absent when the chosen brand has no ads in it). */
+  from?: string;
+  to?: string;
+  missingDays?: string[];
 }
 
 export type CampaignSheetType = 'PRODUCT_BOOSTING' | 'PRODUCT_RECOMMENDATION';
@@ -323,7 +327,26 @@ export interface SalesMonthUploadResult {
   duplicate?: boolean;
   skipped?: boolean;
   months?: { brandName: string; monthKey: string; label: string; orderCount: number; revenue: number }[];
+  /** Months in the file that were not saved: only the 1st of the next month, or fewer days than what is stored. */
+  leftOut?: { brandName: string; monthKey: string; label: string; from: string; to: string; orderCount: number; reason: 'next-month' | 'fuller-month' }[];
   skippedRows?: number;
+}
+
+/** [day of the month, revenue, units, orders] */
+export type SalesDay = [number, number, number, number];
+
+/** GET /api/sales-days: one month day by day. `days` is empty while a brand in `missing` still has to be uploaded again. */
+export interface SalesDays {
+  monthKey: string;
+  label: string;
+  from: string;
+  to: string;
+  partial: boolean;
+  daysInMonth: number;
+  missing: string[];
+  brands: { brandName: string; from: string; to: string }[];
+  days: SalesDay[];
+  products: { productName: string; brandName: string; days: SalesDay[] }[];
 }
 
 /** GET /api/brand-overview: a section is null when nothing was uploaded for the brand. */
@@ -359,9 +382,17 @@ export interface BrandOverview {
   campaign: {
     periodKey: string;
     periodLabel: string;
+    date: string | null;    // when the report was uploaded
+    from: string;           // first and last day in the report, and the days between them without a row
+    to: string;
+    missingDays: string[];
     adSpend: number;
     sales: number;
     roas: number | null;
+    impressions: number;
+    atc: number;
+    qtySold: number;
+    newUsersAcquired: number;
     campaignCount: number;
     bestCampaign: { name: string; roas: number } | null;
   } | null;

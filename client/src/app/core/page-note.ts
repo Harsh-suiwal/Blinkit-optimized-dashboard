@@ -7,7 +7,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 function readable(text: string) {
   return text
     .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, year, month, day) => `${Number(day)} ${MONTHS[Number(month) - 1] ?? month} ${year}`)
-    .replace(/updated: /, 'updated ');
+    .replace(/updated: (?=\d)/, 'updated ');
 }
 
 /**

@@ -1,7 +1,7 @@
 ﻿import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
-import { money, number } from '../core/formatters';
+import { coveredDays, dayRange, money, number } from '../core/formatters';
 import { MonthMetrics, SalesMonth, SalesMonthColumn, SalesMonthComparison } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
@@ -115,6 +115,7 @@ const METRICS: { key: Metric; label: string }[] = [
         @for (m of columns(); track m.monthKey; let i = $index) {
           <div class="card month-card">
             <div class="card-label">{{ m.label }}@if (ui.sleek() && m.partial) { <span class="badge-partial">Partial</span> }</div>
+            @if (ui.sleek()) { <span class="sk-days">{{ coveredDays(m) }}</span> }
             <div class="card-value">{{ format(m[metric()]) }}</div>
             @if (i > 0) {
               <span class="delta" [class.up]="(monthChange(i) ?? 0) > 0" [class.down]="(monthChange(i) ?? 0) < 0">{{ changeText(monthChange(i), false) }} vs {{ shortMonth(columns()[i - 1].monthKey) }}</span>
@@ -127,7 +128,7 @@ const METRICS: { key: Metric; label: string }[] = [
               <div [class.sk-picked]="metric() === 'units'"><dt>Total units sold</dt><dd>{{ number(m.units) }}</dd></div>
               <div [class.sk-picked]="metric() === 'avgOrderValue'"><dt>Avg order</dt><dd>{{ money(m.avgOrderValue, 0) }}</dd></div>
             </dl>
-            <p class="muted month-card-range">{{ rangeText(m) }}</p>
+            @if (!ui.sleek()) { <p class="muted month-card-range">{{ rangeText(m) }}</p> }
           </div>
         }
       </section>
@@ -227,6 +228,7 @@ export class MonthlyPageComponent {
   readonly productSort = signal<{ key: SortKey; asc: boolean }>({ key: 'last', asc: false });
   readonly metricOptions = METRICS;
   readonly money = money;
+  readonly coveredDays = coveredDays;
   readonly number = number;
   private requestId = 0;
 
@@ -364,7 +366,12 @@ export class MonthlyPageComponent {
     const result = await this.api.uploadSalesMonth(file, ctx.options);
     if (result.duplicate) return { type: 'duplicate', text: 'This file was already uploaded today, so nothing changed.' };
     const saved = (result.months ?? []).map((m) => `${m.label} for ${m.brandName} (${number(m.orderCount)} unique orders)`).join(', ');
-    const skipped = result.skippedRows ? `${result.skippedRows} rows had no readable order date and were left out.` : undefined;
+    // Blinkit's month export also holds the 1st of the next month; those orders never replace a real month (see AGENTS.md).
+    const leftOut = (result.leftOut ?? []).map((m) => m.reason === 'next-month'
+      ? `Orders of ${dayRange(m.from, m.to)} (${number(m.orderCount)}) were left out: they belong to the ${m.label} report.`
+      : `${m.label} for ${m.brandName} stays as it is: this file has only ${dayRange(m.from, m.to)}, and more days are already saved.`);
+    if (result.skippedRows) leftOut.push(`${result.skippedRows} rows had no readable order date and were left out.`);
+    const skipped = Array.from(new Set(leftOut)).join(' ') || undefined;
     this.ui.refreshLookups();
     await this.loadMonths(this.brand(), false);
     return { type: 'success', text: `Saved ${saved}.`, note: skipped };

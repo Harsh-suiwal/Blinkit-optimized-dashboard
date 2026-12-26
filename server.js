@@ -29,6 +29,7 @@ const {
   listUnresolvedCampaigns,
   upsertUpload: upsertCampaignUpload,
   listPeriods: listCampaignPeriods,
+  dateCoverage: campaignDateCoverage,
   getLatestPeriodKey: getLatestCampaignPeriodKey,
   resolvePeriodKey: resolveCampaignPeriod,
   getLastUploadedDate: getCampaignUploadedDate,
@@ -50,10 +51,12 @@ const {
   orderDateRange,
   isPartial,
   buildMonthSlots,
+  keepableSlots,
   upsertMonthSlots,
   listMonthlyBrands,
   listMonths,
   slotsFor,
+  monthDays,
   compareMonths,
   removeMonth,
   removeBrandMonths,
@@ -790,9 +793,11 @@ app.post('/api/sales-upload', requirePerm('upload'), uploadReport, mutating(asyn
     const keptProducts = oldProducts ? oldProducts.productRows.filter((p) => !brands.some((b) => sameBrand(p.brandName, b))) : [];
     await saveProductSalesLatest(keptProducts.concat(productAgg), date, req.file.originalname);
     // Also file this report's orders under their order-date months (Monthly Comparison page).
-    // Uses allRows: every month in the file is filed under its own month, nothing is lost.
+    // Uses allRows, so a file with several months fills them all; Blinkit's spill-over rows (the 1st of the next
+    // month) are left out, and a month that is already stored with more days is never replaced by them.
     const monthly = buildMonthSlots(allRows, req.file.originalname, date);
-    if (monthly.slots.length) await upsertMonthSlots(monthly.slots);
+    const { keep: monthSlots } = keepableSlots(monthly.slots, allRows, salesMonth);
+    if (monthSlots.length) await upsertMonthSlots(monthSlots);
     await recordUpload('sales', fileHash);
 
     res.json({
@@ -834,10 +839,11 @@ app.post('/api/sales-month-upload', requirePerm('upload'), uploadReport, mutatin
       if (!row.brandName) row.brandName = fileBrand;
     });
 
-    const { slots, skippedRows } = buildMonthSlots(salesRows, req.file.originalname, todayDateString());
-    if (!slots.length) {
+    const { slots: fileSlots, skippedRows } = buildMonthSlots(salesRows, req.file.originalname, todayDateString());
+    if (!fileSlots.length) {
       return res.status(400).json({ error: 'No month was saved: the Order Date column has no readable dates.' });
     }
+    const { keep: slots, leftOut } = keepableSlots(fileSlots, salesRows);
     await captureUndo('salesMonthly', { fileName: req.file.originalname, brands: slots.map((s) => s.brandName) });
     await upsertMonthSlots(slots);
     await recordUpload('salesMonthly', fileHash);
@@ -851,6 +857,7 @@ app.post('/api/sales-month-upload', requirePerm('upload'), uploadReport, mutatin
         orderCount: s.totals.orderCount,
         revenue: s.totals.revenue,
       })),
+      leftOut,
       skippedRows,
     });
   } catch (err) {
@@ -1245,6 +1252,15 @@ app.get('/api/city-performance', requireAuth, (req, res) => {
   });
 });
 
+// Daily sales of one month (?brand=&month=YYYY-MM), in total and per product, for the daily chart on the Sales tab.
+// month is null when that month has no sales.
+app.get('/api/sales-days', requireAuth, (req, res) => {
+  const brand = typeof req.query.brand === 'string' ? req.query.brand.trim() : '';
+  const month = typeof req.query.month === 'string' ? req.query.month.trim() : '';
+  if (!MONTH_KEY_RE.test(month)) return res.status(400).json({ error: 'month must look like 2026-10.' });
+  res.json({ month: monthDays(brand, month, 'blinkit') });
+});
+
 // Wipes sales data: one brand (?brand=) or everything. Trend history for the removed
 // scope goes with it so it can't resurface as a stale "previous" comparison.
 app.delete('/api/sales-history', requirePerm('deleteData'), mutating(async (req, res) => {
@@ -1549,9 +1565,13 @@ app.post('/api/campaign-upload', requirePerm('upload'), uploadReport, mutating(a
 
 app.get('/api/campaign-analysis', requireAuth, (req, res) => {
   const store = loadCampaignStore();
-  const periods = listCampaignPeriods(store);
   const latestPeriodKey = getLatestCampaignPeriodKey(store);
   const { periodKey, sheetType, brand } = campaignFilters(req, store);
+  // Each period with the days its report covers (for the chosen brand; no dates when that brand has no ads in it).
+  const periods = listCampaignPeriods(store).map((p) => ({
+    ...p,
+    ...campaignDateCoverage(selectCampaignRows(store, { periodKey: p.periodKey, brand })),
+  }));
 
   if (!periodKey) {
     return res.json({ date: null, periods: [], periodKey: null, latestPeriodKey: null, campaigns: [], daily: [], brandSummaries: [], allBrands: [] });

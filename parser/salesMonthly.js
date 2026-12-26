@@ -4,6 +4,9 @@
 // as { slots: [...] }, one slot per (brand, platform, month). An upload replaces only the
 // (brand, platform, month) slots it contains; everything else stays. `platform` is
 // 'blinkit' today; Zepto / Flipkart Minutes uploads will add their own slots later.
+// Blinkit's month export also carries the 1st of the NEXT month. Those spill-over rows never become a month of
+// their own and never replace one (keepableSlots); a month that an older version overwrote with them is ignored
+// until it is uploaded again (withoutLeftovers), so no page can show "1-1 Oct".
 const kv = require('../store/kv');
 
 const KEY = 'salesMonthly';
@@ -20,6 +23,8 @@ const platformOf = (slot) => slot.platform || DEFAULT_PLATFORM;
 const slotKey = (s) => `${brandKey(s.brandName)}|${platformOf(s)}|${s.monthKey}`;
 
 const { parseOrderDate } = require('./orderDate');
+const { pickMonth, monthSummary } = require('./salesMonth');
+const { previousMonthKey } = require('./salesMonthView');
 
 function monthLabel(monthKey) {
   const [y, m] = monthKey.split('-').map(Number);
@@ -36,6 +41,13 @@ function isPartial(monthKey, from, to) {
   return from !== `${monthKey}-01` || to !== `${monthKey}-${pad2(daysInMonth(monthKey))}`;
 }
 
+/** How many calendar days a slot's orders span (1st to 18th = 18). */
+function spanDays(slot) {
+  return Math.round((Date.parse(slot.to) - Date.parse(slot.from)) / 86400000) + 1;
+}
+
+const onlyFirstDay = (s) => s.from === `${s.monthKey}-01` && s.to === s.from;
+
 function newTotals() {
   return { revenue: 0, units: 0, orderIds: new Set() };
 }
@@ -44,6 +56,17 @@ function addTo(t, row) {
   t.revenue += row.revenue;
   t.units += row.quantity;
   t.orderIds.add(row.orderId);
+}
+
+/** Adds a row to the totals of its day of the month (Map of day number -> totals). */
+function addToDay(days, day, row) {
+  if (!days.has(day)) days.set(day, newTotals());
+  addTo(days.get(day), row);
+}
+
+/** Per-day totals as [[day, revenue, units, orders], ...], 1st first; days without orders are left out. */
+function finishDays(days) {
+  return Array.from(days, ([day, t]) => [day, round2(t.revenue), t.units, t.orderIds.size]).sort((a, b) => a[0] - b[0]);
 }
 
 function finishTotals(t) {
@@ -71,18 +94,21 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
     const brandName = row.brandName || 'Unknown';
     const key = `${brandKey(brandName)}|${monthKey}`;
     if (!groups.has(key)) {
-      groups.set(key, { brandName, monthKey, from: day, to: day, totals: newTotals(), cities: new Map(), products: new Map(), productCities: new Map() });
+      groups.set(key, { brandName, monthKey, from: day, to: day, totals: newTotals(), cities: new Map(), days: new Map(), products: new Map(), productCities: new Map(), productDays: new Map() });
     }
     const g = groups.get(key);
     if (day < g.from) g.from = day;
     if (day > g.to) g.to = day;
     addTo(g.totals, row);
+    addToDay(g.days, date.d, row);
     const city = row.customerCity || 'Unknown';
     if (!g.cities.has(city)) g.cities.set(city, newTotals());
     addTo(g.cities.get(city), row);
     if (row.productName) {
       if (!g.products.has(row.productName)) g.products.set(row.productName, newTotals());
       addTo(g.products.get(row.productName), row);
+      if (!g.productDays.has(row.productName)) g.productDays.set(row.productName, new Map());
+      addToDay(g.productDays.get(row.productName), date.d, row);
       // The same product in each city: orders are the orders that contain the product, as in the product totals.
       if (!g.productCities.has(row.productName)) g.productCities.set(row.productName, new Map());
       const byCity = g.productCities.get(row.productName);
@@ -102,7 +128,10 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
         const c = finishTotals(ct);
         return { city, revenue: c.revenue, units: c.units, orderCount: c.orderCount };
       }).sort((a, b) => b.revenue - a.revenue);
-      return { productName, revenue: f.revenue, units: f.units, orderCount: f.orderCount, cities: productCities };
+      return {
+        productName, revenue: f.revenue, units: f.units, orderCount: f.orderCount, cities: productCities,
+        days: finishDays(g.productDays.get(productName)),
+      };
     }).sort((a, b) => b.revenue - a.revenue);
     return {
       brandName: g.brandName,
@@ -113,6 +142,7 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
       fileName: fileName || '',
       uploadedAt: uploadedAt || '',
       totals: { ...finishTotals(g.totals), cityCount: cities.length, productCount: products.length },
+      days: finishDays(g.days),
       cities,
       products,
     };
@@ -121,16 +151,67 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
   return { slots, skippedRows };
 }
 
+/**
+ * Which slots of one uploaded file may be stored. The month the file is about (`mainMonth`, or the month with the
+ * most rows) always is. The others are left out when they are
+ *  - 'next-month': the 1st of the month after another month of the file, which is only Blinkit's spill-over
+ *    (judged for the whole file, all brands together), or
+ *  - 'fuller-month': shorter than what is already stored for that brand and month.
+ * Returns { keep, leftOut: [{ brandName, monthKey, label, from, to, orderCount, reason }] }.
+ */
+function keepableSlots(slots, salesRows, mainMonth = '') {
+  const main = pickMonth(salesRows, mainMonth);
+  const inFile = monthSummary(salesRows);
+  const stored = new Map(peekSlots().map((s) => [slotKey(s), s]));
+  const keep = [];
+  const leftOut = [];
+  for (const slot of slots) {
+    const old = stored.get(slotKey(slot));
+    let reason = '';
+    if (slot.monthKey !== main) {
+      if (onlyFirstDay(inFile.get(slot.monthKey)) && inFile.has(previousMonthKey(slot.monthKey))) reason = 'next-month';
+      else if (old && spanDays(old) > spanDays(slot)) reason = 'fuller-month';
+    }
+    if (!reason) keep.push(slot);
+    else {
+      leftOut.push({
+        brandName: slot.brandName, monthKey: slot.monthKey, label: monthLabel(slot.monthKey),
+        from: slot.from, to: slot.to, orderCount: slot.totals.orderCount, reason,
+      });
+    }
+  }
+  return { keep, leftOut };
+}
+
+/**
+ * Stored slots without the leftovers of older versions, which filed the spill-over rows as a month: a slot of only
+ * the 1st that came from the very file of the month before. Slots stored now have products with `days`, so they are
+ * never taken for one.
+ */
+function withoutLeftovers(slots) {
+  const byKey = new Map(slots.map((s) => [slotKey(s), s]));
+  return slots.filter((s) => {
+    if (!onlyFirstDay(s) || (s.products || []).some((p) => Array.isArray(p.days))) return true;
+    const before = byKey.get(slotKey({ ...s, monthKey: previousMonthKey(s.monthKey) }));
+    return !(before && before.fileName && before.fileName === s.fileName);
+  });
+}
+
 /** READ-ONLY view of the stored slots (never mutate). */
 function peekSlots() {
   const store = kv.peek(KEY, null);
-  return store && Array.isArray(store.slots) ? store.slots : [];
+  return store && Array.isArray(store.slots) ? withoutLeftovers(store.slots) : [];
+}
+
+/** A private copy of the stored slots, for code that changes and saves them. */
+function slotsForWrite() {
+  const store = kv.get(KEY, null);
+  return store && Array.isArray(store.slots) ? withoutLeftovers(store.slots) : [];
 }
 
 /** Stores slots; each replaces the stored slot for the same (brand, platform, month). */
 async function upsertMonthSlots(newSlots) {
-  const store = kv.get(KEY, null) || { slots: [] };
-  const slots = Array.isArray(store.slots) ? store.slots : [];
+  const slots = slotsForWrite();
   const replaced = new Set(newSlots.map(slotKey));
   const kept = slots.filter((s) => !replaced.has(slotKey(s)));
   await kv.set(KEY, { slots: kept.concat(newSlots) });
@@ -183,6 +264,41 @@ function listMonths(brand, platform = '') {
       revenue: round2(m.revenue),
       avgOrderValue: m.orderCount > 0 ? round2(m.revenue / m.orderCount) : 0,
     }));
+}
+
+/**
+ * One month day by day, for the daily sales chart: the total and every product, from the first to the last
+ * uploaded day. Days are [day, revenue, units, orders]; a day without orders is 0. `missing` lists the brands whose
+ * month was uploaded before daily totals were kept (upload that month's report again to fill them in); there are
+ * no days then. `brands` says which days each brand covers.
+ */
+function monthDays(brand, monthKey, platform = '') {
+  const info = listMonths(brand, platform).find((m) => m.monthKey === monthKey);
+  if (!info) return null;
+  const slots = slotsFor(brand, platform).filter((s) => s.monthKey === monthKey);
+  const missing = slots.filter((s) => !s.products.every((p) => Array.isArray(p.days))).map((s) => s.brandName);
+  const first = Number(info.from.slice(8, 10));
+  const last = Number(info.to.slice(8, 10));
+  const series = (lists) => {
+    const byDay = new Map();
+    for (const [day, revenue, units, orderCount] of lists.flat()) {
+      if (!byDay.has(day)) byDay.set(day, { revenue: 0, units: 0, orderCount: 0 });
+      addMetrics(byDay.get(day), { revenue, units, orderCount });
+    }
+    return Array.from({ length: last - first + 1 }, (_, i) => {
+      const m = byDay.get(first + i);
+      return m ? [first + i, round2(m.revenue), m.units, m.orderCount] : [first + i, 0, 0, 0];
+    });
+  };
+  const ready = missing.length === 0;
+  return {
+    monthKey, label: info.label, from: info.from, to: info.to, partial: info.partial, daysInMonth: daysInMonth(monthKey), missing,
+    brands: slots.map((s) => ({ brandName: s.brandName, from: s.from, to: s.to })),
+    days: ready ? series(slots.map((s) => s.days)) : [],
+    products: ready
+      ? slots.flatMap((s) => s.products.map((p) => ({ productName: p.productName, brandName: s.brandName, days: series([p.days]) })))
+      : [],
+  };
 }
 
 function addMetrics(target, src) {
@@ -248,8 +364,7 @@ function compareMonths(brand, monthKeys, platform = '') {
 
 /** Removes one brand's month on one platform. Returns the removed slot (for undo) or null. */
 async function removeMonth(brand, monthKey, platform = DEFAULT_PLATFORM) {
-  const store = kv.get(KEY, null) || { slots: [] };
-  const slots = Array.isArray(store.slots) ? store.slots : [];
+  const slots = slotsForWrite();
   const index = slots.findIndex((s) =>
     brandKey(s.brandName) === brandKey(brand) && s.monthKey === monthKey && platformOf(s) === platform);
   if (index === -1) return null;
@@ -277,6 +392,10 @@ function validSlot(slot) {
   if (!Array.isArray(slot.cities) || !Array.isArray(slot.products)) return null;
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const metrics = (r) => ({ revenue: num(r.revenue), units: num(r.units), orderCount: num(r.orderCount) });
+  // Older months have no daily totals: keep them absent (never invent data), keep them when present.
+  const days = (r) => (Array.isArray(r.days)
+    ? { days: r.days.filter((d) => Array.isArray(d) && d[0] >= 1 && d[0] <= 31).map((d) => [num(d[0]), num(d[1]), num(d[2]), num(d[3])]) }
+    : {});
   return {
     brandName: slot.brandName.trim(),
     platform: typeof slot.platform === 'string' && PLATFORM_RE.test(slot.platform) ? slot.platform : DEFAULT_PLATFORM,
@@ -291,6 +410,7 @@ function validSlot(slot) {
       cityCount: num(slot.totals.cityCount),
       productCount: num(slot.totals.productCount),
     },
+    ...days(slot),
     cities: slot.cities.filter((c) => c && typeof c.city === 'string').map((c) => ({ city: c.city, ...metrics(c) })),
     products: slot.products.filter((p) => p && typeof p.productName === 'string').map((p) => ({
       productName: p.productName,
@@ -299,6 +419,7 @@ function validSlot(slot) {
       ...(Array.isArray(p.cities)
         ? { cities: p.cities.filter((c) => c && typeof c.city === 'string').map((c) => ({ city: c.city, ...metrics(c) })) }
         : {}),
+      ...days(p),
     })),
   };
 }
@@ -331,11 +452,13 @@ module.exports = {
   isPartial,
   monthLabel,
   buildMonthSlots,
+  keepableSlots,
   upsertMonthSlots,
   listMonthlyBrands,
   listMonthlyPlatforms,
   listMonths,
   slotsFor,
+  monthDays,
   compareMonths,
   removeMonth,
   removeBrandMonths,

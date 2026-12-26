@@ -3,6 +3,8 @@
 // already brand-filtered rows, so this file never reads storage itself.
 const {
   listPeriods,
+  dateCoverage,
+  getLastUploadedDate,
   selectRows,
   aggregateTotals,
   aggregateByCampaign,
@@ -154,12 +156,19 @@ function campaignSection(store, brand, month) {
   const ranked = campaigns.filter((c) => c.adSpend > 0 && c.roas !== null);
   const best = ranked.length ? ranked.reduce((a, b) => (b.roas > a.roas ? b : a)) : null;
   const period = listPeriods(store).find((p) => p.periodKey === periodKey);
+  const uploads = (store.uploads || []).filter((u) => !u.brandName || String(u.brandName).toLowerCase() === want);
   return {
     periodKey,
     periodLabel: period ? period.periodLabel : periodKey,
+    date: getLastUploadedDate({ uploads }, periodKey),
+    ...dateCoverage(rows), // from, to, missingDays
     adSpend: totals.adSpend,
     sales: totals.sales,
     roas: totals.roas,
+    impressions: totals.impressions,
+    atc: totals.atc,
+    qtySold: totals.qtySold,
+    newUsersAcquired: totals.newUsersAcquired,
     campaignCount: campaigns.length,
     bestCampaign: best ? { name: best.campaignName, roas: best.roas } : null,
   };

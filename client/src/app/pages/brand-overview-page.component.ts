@@ -4,7 +4,7 @@ import { AuthService } from '../core/auth.service';
 import { MvBusyDirective } from '../shared/mv-busy.directive';
 import { MvRollComponent } from '../shared/mv-roll.component';
 import { ApiService } from '../core/api.service';
-import { money, number } from '../core/formatters';
+import { money, number, shortDate } from '../core/formatters';
 import { BrandOverview, SalesMonth } from '../core/models';
 import { usePageNote } from '../core/page-note';
 import { UiStateService } from '../core/ui-state.service';
@@ -208,10 +208,9 @@ interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
       }
     </div>
     } @else if (ui.sleek() && brand()) {
-    <!-- Sleek look (Dec 2026): same data, its own six cards. -->
+    <!-- Sleek look (Dec 2026): same data, its own cards. -->
     <app-sleek-overview [brand]="brand()" [data]="data()" [loading]="loading()" [error]="error()" [selectedMonth]="selectedMonth()" [loadedMonth]="loadedMonth()"
-      [latestPeriod]="latestPeriod()" [latestLabel]="latestOptionLabel()" [monthOptions]="monthOptions()" [trendMonths]="trendMonths()"
-      [revenueNote]="revenueNote()" [unitsNote]="unitsNote()" (monthChange)="showMonth($event)" />
+      [monthOptions]="monthOptions()" [trendMonths]="trendMonths()" (monthChange)="pickMonth($event)" />
     } @else {
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ brand() || 'Brand overview' }}</h1><span class="muted">{{ brand() ? 'Overview' : 'Choose a brand to begin' }}</span></div></div>
@@ -565,13 +564,16 @@ export class BrandOverviewPageComponent implements OnInit {
     effect(() => {
       const brand = this.ui.focusedBrand();
       untracked(() => {
-        this.selectedMonth.set(''); // a new brand starts on its latest upload
-        void this.load(brand, '');
+        // A new brand starts on its latest upload (Sleek: on the month picked here, on Sales or on Advertising, if any).
+        const month = this.ui.sleek() ? this.ui.pickedMonth() : '';
+        this.selectedMonth.set(month);
+        void this.load(brand, month);
       });
     });
     usePageNote(() => {
-      const date = this.data()?.inventory?.date;
-      return date ? `Stock as of ${this.dateText(date)}` : '';
+      const d = this.data();
+      const dates = [['sales', d?.sales?.date], ['ads', d?.campaign?.date], ['stock', d?.inventory?.date]].filter(([, date]) => date);
+      return dates.length ? `Last updated: ${dates.map(([name, date], i) => `${name} ${shortDate(date, i === dates.length - 1)}`).join(', ')}` : '';
     });
   }
 
@@ -599,7 +601,15 @@ export class BrandOverviewPageComponent implements OnInit {
     }
     this.loading.set(true);
     try {
-      const result = await this.api.brandOverview(brand, month);
+      let result = await this.api.brandOverview(brand, month);
+      if (this.ui.sleek() && id === this.requestId) {
+        const own = this.sleekMonth(result, month);
+        if (own !== month) {
+          month = own;
+          result = await this.api.brandOverview(brand, month);
+          if (id === this.requestId) this.selectedMonth.set(month);
+        }
+      }
       if (id === this.requestId) {
         this.data.set(result);
         this.loadedMonth.set(month);
@@ -641,6 +651,22 @@ export class BrandOverviewPageComponent implements OnInit {
 
   selectMonth(event: Event) {
     this.showMonth((event.target as HTMLSelectElement).value);
+  }
+
+  /**
+   * Sleek shows one month everywhere on the page. A picked month this brand has no sales for gives way to the latest
+   * upload, and the latest upload is read as its own month when the newest ads report is for another one.
+   */
+  private sleekMonth(d: BrandOverview, month: string) {
+    if (month) return d.months.some((m) => m.monthKey === month) ? month : '';
+    const latest = d.sales?.to?.slice(0, 7) ?? '';
+    return d.campaign && d.campaign.periodKey !== latest && d.months.some((m) => m.monthKey === latest) ? latest : '';
+  }
+
+  /** Sleek: the month picked here is also the one Sales and Advertising open on. */
+  pickMonth(month: string) {
+    this.ui.pickedMonth.set(month);
+    this.showMonth(month);
   }
 
   showMonth(month: string) {

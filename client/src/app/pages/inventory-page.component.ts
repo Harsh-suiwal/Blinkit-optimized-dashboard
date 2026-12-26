@@ -149,7 +149,7 @@ function readHiddenFeeders(): string[] {
     </section>
     } @else {
     <section class="cards">
-      <div class="card"><div class="card-label">Units Sold (30 days)</div><div class="card-value">{{ full(summary().totalUnitsSold30) }}</div></div>
+      <div class="card sk-units"><div class="card-label">Units Sold (30 days)</div><div class="card-value">{{ full(summary().totalUnitsSold30) }}</div></div>
       <div class="card sk-stock"><div class="card-label">Total Stock Available</div><div class="card-value">{{ full(summary().totalStock) }}</div>@if (ui.sleek()) { <span class="sk-sub">{{ qty(incomingUnits()) }} more incoming</span> }</div>
       <div class="card card-hover-list sk-trend" [attr.tabindex]="productList().length ? 0 : null">
         <div class="card-label">Products @if (productList().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ full(summary().productCount) }}</div>

@@ -1,8 +1,9 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
-import { money, number } from '../core/formatters';
+import { adsCoverage, dayRange, money, monthOption, number, periodText, shortDate } from '../core/formatters';
 import { BrandOverview, SalesMonth, SalesMonthComparison } from '../core/models';
+import { BOX_ICON, productIcon } from '../shared/product-icon';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** Chart colours: rank 4, 3, 2 and 1 of the products, then everything else. The last one is for "others" in the city ring. */
@@ -11,24 +12,25 @@ const COLORS = ['#FFC442', '#FE974A', '#50B4FF', '#0063FF', '#3DD598', '#D3D7DE'
 const PLOT = 200;
 
 const ICONS = {
-  knife: 'M3 21l5 -5M7 13l9 -9c4 1 5 5 2 9l-5 5z',
-  spoon: 'M12 12v9M12 12c-2.5 0 -4 -2 -4 -4.5s1.5 -4.5 4 -4.5s4 2 4 4.5s-1.5 4.5 -4 4.5',
-  fork: 'M12 12v9M7 3v5c0 3 2 4 5 4s5 -1 5 -4v-5M12 3v9',
-  brush: 'M12 13v8M8 3h8v7a3 3 0 0 1 -3 3h-2a3 3 0 0 1 -3 -3zM12 3v5',
-  box: 'M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9zM12 12l8 -4.5M12 12v9M12 12l-8 -4.5',
+  box: BOX_ICON,
+  rupee: 'M18 5h-11h3a4 4 0 0 1 0 8h-3l6 6M7 9h11',
+  cart: 'M4 4h2l2.5 11h9.5l2 -8h-13M8 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M16 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+  growth: 'M4 17l5 -5l4 4l7 -8M15 8h5v5',
+  horn: 'M18 8a3 3 0 0 1 0 6M12 8l4.5 -3.8a.9 .9 0 0 1 1.5 .7v12.2a.9 .9 0 0 1 -1.5 .7l-4.5 -3.8h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z',
 };
 
-/** A small second line: a change against the month before (up / down) or a plain note. */
+/** A small line under a number: a change against the month before (up / down) or a plain note. */
 interface Note { text: string; tone: '' | 'up' | 'down'; }
-interface KeyNumber extends Note { name: string; value: string; }
 
 /** Notifications closed with the cross. Kept until the page is reloaded, so they stay closed while moving between tabs. */
 const closedNotes = signal<ReadonlySet<string>>(new Set());
 
 /**
- * The Overview in the Sleek look (Dec 2026): six cards. Key numbers, Revenue by month (stacked by product), Top cities,
- * Sales from ads, Top products and Notifications. The figures come from the page around it (brand-overview-page), which
- * loads them the same way for every look; only the product split and the month before are fetched here.
+ * The Overview in the Sleek look (Dec 2026). Blinkit's own headline numbers come first and large, each with the exact days
+ * it covers: revenue, units sold, units in stock and return on ad spend. Then Revenue by month (stacked by product), Top
+ * cities and Sales from ads, the seven ads numbers, Top products beside Best sellers in stock, and Notifications.
+ * The figures come from the page around it (brand-overview-page), which loads them the same way for every look; only the
+ * product split of the months is fetched here. The daily chart is on the Sales tab, not here.
  */
 @Component({
   selector: 'app-sleek-overview',
@@ -37,10 +39,11 @@ const closedNotes = signal<ReadonlySet<string>>(new Set());
     <div class="sk-head">
       <h1>Overview</h1>
       @if (data()) {
+        @if (period(); as p) { <span class="sk-period"><b>{{ p.name }}</b> {{ p.detail }}</span> }
         <label class="sk-month" title="Month shown">{{ monthText() }}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg>
-          <select aria-label="Month shown" [value]="selectedMonth()" (change)="monthChange.emit($any($event.target).value)">
-            <option value="" [selected]="selectedMonth() === ''">{{ latestLabel() }}</option>
-            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+          <select aria-label="Month shown" [value]="pickedOption()" (change)="monthChange.emit($any($event.target).value)">
+            @if (pickedOption() === '') { <option value="" selected>Latest upload</option> }
+            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === pickedOption()">{{ optionLabel(m) }}</option> }
           </select>
         </label>
       }
@@ -48,23 +51,18 @@ const closedNotes = signal<ReadonlySet<string>>(new Set());
     @if (error()) { <p class="sk-error" role="alert">{{ error() }}</p> }
 
     @if (data(); as d) {
-      <div class="sk-r1" [class.is-loading]="loading()">
-        <section class="sk-card" style="--i:0">
-          <div class="sk-card-head"><h2>Key numbers</h2><a routerLink="/sales-performance">View all</a></div>
-          <div class="sheet-tabs sk-two" role="group" aria-label="Month in this card">
-            <button type="button" class="sheet-tab" [class.active]="!showPrevious()" [attr.aria-pressed]="!showPrevious()" (click)="previousOn.set(false)">{{ currentTab() }}</button>
-            <button type="button" class="sheet-tab" [class.active]="showPrevious()" [attr.aria-pressed]="showPrevious()" [disabled]="!previousMonth()" (click)="previousOn.set(true)">{{ previousTab() }}</button>
-          </div>
-          @for (k of keyNumbers(); track k.name) {
-            <div class="sk-kv">
-              <div class="sk-kv-name">{{ k.name }}<small [title]="k.text">{{ k.text }}</small></div>
-              <b class="sk-num">{{ k.value }}</b>
-              <i class="sk-arrow" [class.up]="k.tone === 'up'" [class.down]="k.tone === 'down'" aria-hidden="true"></i>
-            </div>
-          }
-        </section>
+      <div class="sk-big" [class.is-loading]="loading()">
+        @for (c of headline(); track c.name) {
+          <section class="sk-card" [style.--i]="$index">
+            <div class="sk-big-name"><span class="sk-tile" [class]="c.color" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="c.icon"/></svg></span>{{ c.name }}</div>
+            <div class="sk-big-value sk-num">{{ c.value }}</div>
+            <div class="sk-big-foot"><span [class.up]="c.tone === 'up'" [class.down]="c.tone === 'down'">{{ c.text }}</span><small>{{ c.days }}</small></div>
+          </section>
+        }
+      </div>
 
-        <section class="sk-card" style="--i:1">
+      <div class="sk-r1" [class.is-loading]="loading()">
+        <section class="sk-card" style="--i:4">
           <div class="sk-card-head"><h2>Revenue by month</h2>
             @if (chart(); as c) { <span class="sk-head-value"><span class="sk-num">{{ c.total }}</span> <small>{{ c.range }}</small></span> }
             <a routerLink="/monthly-comparison">Compare</a>
@@ -96,7 +94,7 @@ const closedNotes = signal<ReadonlySet<string>>(new Set());
           }
         </section>
 
-        <section class="sk-card" style="--i:2">
+        <section class="sk-card" style="--i:5">
           <div class="sk-card-head"><h2>Top cities</h2><a routerLink="/sales-performance">View all</a></div>
           @if (cities(); as c) {
             <div class="sk-ring">
@@ -112,10 +110,8 @@ const closedNotes = signal<ReadonlySet<string>>(new Set());
             <p class="sk-empty">{{ noSales() }}</p>
           }
         </section>
-      </div>
 
-      <div class="sk-r2" [class.is-loading]="loading()">
-        <section class="sk-card sk-ads" style="--i:3">
+        <section class="sk-card sk-ads" style="--i:6">
           <div class="sk-card-head"><h2>Sales from ads</h2>@if (ads(); as a) { <span class="sk-head-value sk-num">{{ a.sales }}</span> }</div>
           @if (ads(); as a) {
             <svg class="sk-pie" role="img" [attr.aria-label]="a.label" width="164" height="164" viewBox="0 0 172 172">
@@ -131,46 +127,66 @@ const closedNotes = signal<ReadonlySet<string>>(new Set());
             <small class="sk-ads-period">{{ a.period }}</small>
             @for (r of a.rows; track r.name) { <div class="sk-ads-row"><i [style.background]="r.color"></i><span>{{ r.name }}</span><b class="sk-num">{{ r.value }}</b></div> }
           } @else {
-            <p class="sk-empty">{{ loadedMonth() ? 'No ads data for ' + monthLabel(loadedMonth()) : 'No campaign report yet' }}</p>
+            <p class="sk-empty">{{ noAds() }}</p>
           }
           <a class="sk-card-foot" routerLink="/campaign-analysis">Go to advertising</a>
         </section>
+      </div>
 
-        <section class="sk-card" style="--i:4">
-          <div class="sk-card-head"><h2>Top products</h2>
-            <div class="sheet-tabs sk-mini" role="group" aria-label="Rank products by">
-              <button type="button" class="sheet-tab" [class.active]="productMode() === 'sales'" [attr.aria-pressed]="productMode() === 'sales'" (click)="productMode.set('sales')">Sales</button>
-              <button type="button" class="sheet-tab" [class.active]="productMode() === 'stock'" [attr.aria-pressed]="productMode() === 'stock'" (click)="productMode.set('stock')">Stock</button>
-            </div>
-            <a [routerLink]="productMode() === 'sales' ? '/sales-performance' : '/inventory'">View all</a>
-          </div>
-          @for (p of products(); track productMode() + p.full; let i = $index) {
-            <div class="sk-product" [style.--d]="i">
-              <span class="sk-product-icon" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" [attr.stroke]="p.color" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="p.icon"/></svg></span>
-              <div class="sk-kv-name"><span [title]="p.full">{{ p.name }}</span><small>{{ p.sub }}</small></div>
-              <span class="sk-product-value sk-num">{{ p.value }}</span>
-              <i class="sk-arrow" [class.up]="p.tone === 'up'" [class.down]="p.tone === 'down'" [title]="p.tone ? (p.tone === 'up' ? 'Up' : 'Down') + ' from the month before' : ''"></i>
-            </div>
-          } @empty {
-            <p class="sk-empty">{{ productMode() === 'sales' ? noSales() : 'No stock report yet' }}</p>
-          }
+      <section class="sk-card sk-ads-row7" style="--i:7" [class.is-loading]="loading()">
+        <div class="sk-card-head"><h2>Ads performance</h2>
+          @if (adsInfo(); as a) { <small>{{ a.days }}</small>@if (!a.full) { <span class="sk-badge">{{ a.note }}</span> } }
+          <a routerLink="/campaign-analysis">Go to advertising</a>
+        </div>
+        @if (d.campaign) {
+          <div class="sk-seven">@for (n of adsNumbers(); track n.name) { <div><span>{{ n.name }}</span><b class="sk-num">{{ n.value }}</b></div> }</div>
+        } @else {
+          <p class="sk-empty">{{ noAds() }}. Upload that month's campaign sheet to see these numbers.</p>
+        }
+      </section>
+
+      <div class="sk-r2" [class.is-loading]="loading()">
+        <section class="sk-card sk-table-card" style="--i:8">
+          <div class="sk-card-head"><h2>Top products</h2>@if (d.sales; as s) { <small>{{ products().length }} of {{ number(s.productCount) }} products{{ days() ? ', ' + days() : '' }}</small> }<a routerLink="/sales-performance">View all</a></div>
+          @if (products().length) {
+            <div class="sk-scroll"><table class="sk-table" aria-label="Top products"><thead><tr><th>Product</th><th>Units sold</th><th>Revenue</th><th>Contribution</th><th>{{ previousName() ? 'vs ' + previousName() : 'Change' }}</th></tr></thead><tbody>
+              @for (p of products(); track p.full; let i = $index) {
+                <tr [style.--d]="i"><td><span class="sk-prod"><span class="sk-product-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" [attr.stroke]="p.color" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="p.icon"/></svg></span><span class="sk-prod-name" [title]="p.full">{{ p.name }}</span></span></td>
+                  <td>{{ p.units }}</td><td><b>{{ p.revenue }}</b></td><td>{{ p.share }}<span class="sk-meter" aria-hidden="true"><i [style.width.%]="p.width"></i></span></td>
+                  <td><span class="sk-change" [class.up]="p.tone === 'up'" [class.down]="p.tone === 'down'">{{ p.change }}</span></td></tr>
+              }
+            </tbody></table></div>
+          } @else { <p class="sk-empty">{{ noSales() }}</p> }
         </section>
 
-        <section class="sk-card" style="--i:5">
-          <div class="sk-card-head"><h2>Notifications</h2></div>
+        <section class="sk-card sk-table-card" style="--i:9">
+          <div class="sk-card-head"><h2>Best sellers in stock</h2>@if (d.inventory; as s) { <small>Stock on {{ shortDate(s.date, true) }}</small> }<a routerLink="/inventory">View all</a></div>
+          @if (sellers().length) {
+            <div class="sk-scroll"><table class="sk-table" aria-label="Best sellers in stock"><thead><tr><th>Product</th><th>Sold in last 30 days</th><th>In stock now</th></tr></thead><tbody>
+              @for (p of sellers(); track p.full; let i = $index) {
+                <tr [style.--d]="i"><td><span class="sk-prod"><span class="sk-product-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" [attr.stroke]="p.color" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="p.icon"/></svg></span><span class="sk-prod-name" [title]="p.full">{{ p.name }}</span></span></td>
+                  <td>{{ p.sold }}<span class="sk-meter" aria-hidden="true"><i [style.width.%]="p.width"></i></span></td><td><b>{{ p.stock }}</b></td></tr>
+              }
+            </tbody></table></div>
+          } @else { <p class="sk-empty">No stock report yet</p> }
+        </section>
+      </div>
+
+      <section class="sk-card sk-notes" style="--i:10">
+        <div class="sk-card-head"><h2>Notifications</h2></div>
+        <div class="sk-notes-grid">
           @for (n of openNotes(); track n.id) {
             <article class="sk-note">
-              <span class="sk-note-icon" [class.orange]="n.kind === 'ads'" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="n.icon"/></svg></span>
-              <h3>{{ n.title }}</h3>
+              <h3><span class="sk-note-icon" [class.orange]="n.kind === 'ads'" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="n.icon"/></svg></span>{{ n.title }}</h3>
               <p [title]="n.full">{{ n.text }}</p>
-              <a class="sk-note-btn" [routerLink]="n.link">{{ n.action }}</a>
-              <button type="button" class="sk-note-x" [attr.aria-label]="'Dismiss ' + n.title" (click)="closeNote(n.id)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6l-12 12"/></svg></button>
+              <a [routerLink]="n.link">{{ n.action }}</a>
+              <button type="button" class="sk-note-x" [attr.aria-label]="'Dismiss ' + n.title" (click)="closeNote(n.id)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6l-12 12"/></svg></button>
             </article>
           } @empty {
             <p class="sk-empty">Nothing left to look at.@if (notes().length) { <br><button type="button" class="sk-link" (click)="reopenNotes()">Show them again</button> }</p>
           }
-        </section>
-      </div>
+        </div>
+      </section>
     } @else if (loading()) {
       <p class="sk-loading" role="status">Loading {{ brand() }}…</p>
     }
@@ -185,61 +201,80 @@ export class SleekOverviewComponent {
   /** What the dropdown shows ('' = latest upload), and the month whose figures are on screen. */
   readonly selectedMonth = input('');
   readonly loadedMonth = input('');
-  readonly latestPeriod = input('');
-  readonly latestLabel = input('Latest upload');
   readonly monthOptions = input<SalesMonth[]>([]);
   /** The months in the revenue chart (6 at most). */
   readonly trendMonths = input<SalesMonth[]>([]);
-  readonly revenueNote = input<Note>({ text: '', tone: '' });
-  readonly unitsNote = input<Note>({ text: '', tone: '' });
   readonly monthChange = output<string>();
 
-  readonly previousOn = signal(false);
-  readonly productMode = signal<'sales' | 'stock'>('sales');
   readonly hover = signal('');
+  readonly number = number;
+  readonly shortDate = shortDate;
+  readonly optionLabel = monthOption;
   /** Revenue per product per month; undefined while loading, null when it could not be loaded (then the bars have one colour). */
   private readonly split = signal<SalesMonthComparison | null | undefined>(undefined);
-  private readonly previousData = signal<BrandOverview | null>(null);
 
   private readonly months = computed(() => this.data()?.months ?? []);
   /** The month on screen; for the latest upload, the month its last order falls in. */
   readonly shownMonth = computed(() => this.loadedMonth() || this.data()?.sales?.to?.slice(0, 7) || '');
-  readonly previousMonth = computed(() => {
+  private readonly month = computed(() => this.months().find((m) => m.monthKey === this.shownMonth()) ?? null);
+  private readonly previousMonth = computed(() => {
     const key = this.shownMonth();
     return key ? this.months().find((m) => m.monthKey === this.before(key)) ?? null : null;
   });
-  readonly showPrevious = computed(() => this.previousOn() && !!this.previousMonth());
+  /** The entry the dropdown stands on: the latest upload shows as its own month ('' only when that month is not on record). */
+  readonly pickedOption = computed(() => {
+    const key = this.selectedMonth() || this.shownMonth();
+    return this.months().some((m) => m.monthKey === key) ? key : '';
+  });
   readonly monthText = computed(() => {
-    const month = this.selectedMonth();
-    return month ? this.monthLabel(month) : this.latestPeriod() || 'Latest upload';
+    const month = this.months().find((m) => m.monthKey === this.pickedOption());
+    const sales = this.data()?.sales;
+    return (month ? periodText(month.from, month.to) : periodText(sales?.from, sales?.to)) || 'Latest upload';
   });
-  readonly currentTab = computed(() => (this.loadedMonth() ? this.tabName(this.loadedMonth()) : this.latestPeriod() || 'Latest'));
-  readonly previousTab = computed(() => {
-    const previous = this.previousMonth();
-    return previous ? this.tabName(previous.monthKey) : 'No earlier';
+  /** Beside the title: "October 2026  1-31 Oct - Full month". */
+  readonly period = computed(() => {
+    const month = this.month();
+    if (month) return { name: month.label, detail: `${dayRange(month.from, month.to)} - ${month.partial ? 'Partial month' : 'Full month'}` };
+    const days = periodText(this.data()?.sales?.from, this.data()?.sales?.to);
+    return days ? { name: days, detail: '' } : null;
   });
+  readonly days = computed(() => dayRange(this.data()?.sales?.from, this.data()?.sales?.to));
+  readonly previousName = computed(() => { const m = this.previousMonth(); return m ? this.shortMonth(m.monthKey) : ''; });
+  readonly adsInfo = computed(() => { const c = this.data()?.campaign; return c ? adsCoverage(c.from, c.to, c.missingDays) : null; });
 
-  readonly keyNumbers = computed<KeyNumber[]>(() => {
+  /** Blinkit's own headline numbers, each with the days it covers. */
+  readonly headline = computed(() => {
     const d = this.data();
     if (!d) return [];
-    const stock: KeyNumber = {
-      name: 'Units in stock', value: d.inventory ? number(d.inventory.totalStock) : '-', tone: '',
-      text: !d.inventory ? 'No stock report yet' : d.inventory.outOfStock > 0 ? `${number(d.inventory.outOfStock)} out of stock now` : 'Nothing out of stock',
-    };
-    const previous = this.showPrevious() ? this.previousMonth() : null;
-    if (previous) {
-      return [
-        { name: 'Revenue', value: money(previous.revenue, 0), ...this.change(previous, 'revenue') },
-        { name: 'Units sold', value: number(previous.units), ...this.change(previous, 'units') },
-        stock,
-        this.adsNumber(this.previousData()?.campaign ?? null, null, previous.label),
-      ];
-    }
+    const salesDays = periodText(d.sales?.from, d.sales?.to);
+    const out = d.inventory?.outOfStock ?? 0;
     return [
-      { name: 'Revenue', value: d.sales ? money(d.sales.totalRevenue, 0) : '-', ...this.latestNote(this.revenueNote()) },
-      { name: 'Units sold', value: d.sales ? number(d.sales.totalUnits) : '-', ...this.latestNote(this.unitsNote()) },
-      stock,
-      this.adsNumber(d.campaign, this.previousData()?.campaign ?? null, this.loadedMonth() ? this.monthLabel(this.loadedMonth()) : ''),
+      { name: 'Total revenue', icon: ICONS.rupee, color: 'blue', value: d.sales ? money(d.sales.totalRevenue, 0) : '-', ...this.change('revenue'), days: salesDays },
+      { name: 'Total units sold', icon: ICONS.box, color: 'green', value: d.sales ? number(d.sales.totalUnits) : '-', ...this.change('units'), days: salesDays },
+      {
+        name: 'Units in stock', icon: ICONS.cart, color: 'yellow', value: d.inventory ? number(d.inventory.totalStock) : '-',
+        text: !d.inventory ? 'No stock report yet' : out ? `${number(out)} out of stock` : 'Nothing out of stock', tone: out ? 'down' : '',
+        days: d.inventory?.date ? `on ${shortDate(d.inventory.date, true)}` : '',
+      },
+      {
+        name: 'Return on ad spend', icon: ICONS.growth, color: 'orange', value: d.campaign?.roas != null ? `${d.campaign.roas}x` : '-',
+        text: d.campaign ? `${money(d.campaign.adSpend, 0)} spent` : 'No ads report', tone: '', days: this.adsInfo()?.days || (this.month()?.label ?? ''),
+      },
+    ];
+  });
+
+  /** The numbers of Blinkit's ads dashboard, in its order. */
+  readonly adsNumbers = computed(() => {
+    const c = this.data()?.campaign;
+    if (!c) return [];
+    return [
+      { name: 'Ad spend', value: money(c.adSpend, 0) },
+      { name: 'Impressions', value: number(c.impressions) },
+      { name: 'Add to cart', value: number(c.atc) },
+      { name: 'Qty sold', value: number(c.qtySold) },
+      { name: 'Ad sales', value: money(c.sales, 0) },
+      { name: 'ROAS', value: c.roas === null ? 'n/a' : `${c.roas}x` },
+      { name: 'New users', value: number(c.newUsersAcquired) },
     ];
   });
 
@@ -347,22 +382,27 @@ export class SleekOverviewComponent {
       ...(green / whole >= 0.18 ? [text(middle + Math.PI, rows[1].value)] : []),
     ];
     return {
-      sales: money(c.sales, 0), period: c.periodLabel, roas: c.roas === null ? 'n/a' : `${c.roas}x`, rows, texts, other: '#3DD598', full: f > 0.999,
+      sales: money(c.sales, 0), period: this.adsInfo()?.days || c.periodLabel, roas: c.roas === null ? 'n/a' : `${c.roas}x`, rows, texts, other: '#3DD598', full: f > 0.999,
       slice: f > 0.001 ? `M86 86L${from.x} ${from.y}A70 70 0 ${f > 0.5 ? 1 : 0} 1 ${to.x} ${to.y}Z` : '',
       label: `${c.periodLabel}: ${money(spent, 0)} spent on ads, ${money(c.sales, 0)} sales from ads`,
     };
   });
 
+  /** The five biggest products of the period: their share of all revenue (2 decimals, as on Blinkit) and their change. */
   readonly products = computed(() => {
-    const d = this.data();
-    const colorOf = (name: string) => this.chart()?.groups.find((g) => g.full === name)?.color ?? '#22B07A';
-    const row = (name: string, sub: string, value: string, tone: Note['tone']) =>
-      ({ full: name, name: this.cleanName(name), icon: this.iconOf(name), color: colorOf(name) === COLORS[0] ? '#E0A100' : colorOf(name), sub, value, tone });
-    if (this.productMode() === 'stock') {
-      return (d?.inventory?.topSellers ?? []).slice(0, 5).map((p) => row(p.productName, `${number(p.unitsSold30)} sold in the last 30 days`, `${number(p.stock)} in stock`, ''));
-    }
-    return (d?.sales?.topProducts ?? []).slice(0, 5).map((p) =>
-      row(p.productName, `${p.sharePct}% of revenue, ${number(p.units)} units`, money(p.revenue, 0), this.productTone(p.productName)));
+    const sales = this.data()?.sales;
+    if (!sales) return [];
+    const top = Math.max(1, ...sales.topProducts.map((p) => p.revenue));
+    return sales.topProducts.slice(0, 5).map((p) => ({
+      ...this.look(p.productName), units: number(p.units), revenue: money(p.revenue, 0), width: (p.revenue / top) * 100,
+      share: `${(sales.totalRevenue > 0 ? (p.revenue / sales.totalRevenue) * 100 : 0).toFixed(2)}%`, ...this.productChange(p.productName),
+    }));
+  });
+
+  readonly sellers = computed(() => {
+    const list = (this.data()?.inventory?.topSellers ?? []).slice(0, 5);
+    const top = Math.max(1, ...list.map((p) => p.unitsSold30));
+    return list.map((p) => ({ ...this.look(p.productName), sold: number(p.unitsSold30), stock: number(p.stock), width: (p.unitsSold30 / top) * 100 }));
   });
 
   readonly notes = computed(() => {
@@ -381,8 +421,7 @@ export class SleekOverviewComponent {
     const best = d.campaign?.bestCampaign;
     if (best) {
       list.push({
-        id: `${d.brand}|ads|${d.campaign?.periodKey}|${best.name}`, kind: 'ads', title: 'Best campaign', text: `Returned ${best.roas}x its spend: ${best.name}`, full: best.name, action: 'View ads', link: '/campaign-analysis',
-        icon: 'M18 8a3 3 0 0 1 0 6M12 8l4.5 -3.8a.9 .9 0 0 1 1.5 .7v12.2a.9 .9 0 0 1 -1.5 .7l-4.5 -3.8h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z',
+        id: `${d.brand}|ads|${d.campaign?.periodKey}|${best.name}`, kind: 'ads', title: 'Best campaign', text: `${best.name} returned ${best.roas}x its spend.`, full: best.name, action: 'View ads', link: '/campaign-analysis', icon: ICONS.horn,
       });
     }
     return list;
@@ -390,13 +429,13 @@ export class SleekOverviewComponent {
   readonly openNotes = computed(() => this.notes().filter((n) => !closedNotes().has(n.id)));
 
   constructor() {
-    // The product split of the months in the chart. Only asked again when the brand or those months change.
+    // The product split of the months in the chart, and of the month on screen and the one before it (for "vs Sep").
+    // Only asked again when the brand or those months change.
     let splitKey = '';
     effect(() => {
       const brand = this.data()?.brand ?? '';
-      const months = this.trendMonths().map((m) => m.monthKey);
-      const previous = this.previousMonth()?.monthKey;
-      if (previous && !months.includes(previous)) months.unshift(previous); // for the product arrows of the first bar
+      const shown = [this.month(), this.previousMonth()].filter((m) => m !== null);
+      const months = [...new Set([...shown, ...this.trendMonths()].map((m) => m.monthKey))].sort();
       const key = `${brand}|${months.join(',')}|${this.trendMonths().map((m) => m.revenue).join(',')}`;
       if (!brand || !months.length || key === splitKey) return;
       splitKey = key;
@@ -405,27 +444,6 @@ export class SleekOverviewComponent {
         (result) => { if (key === splitKey) this.split.set(result); },
         () => { if (key === splitKey) this.split.set(null); },
       );
-    });
-    // The month before, for its return on ads.
-    let previousKey = '';
-    effect(() => {
-      const brand = this.data()?.brand ?? '';
-      const month = this.previousMonth()?.monthKey ?? '';
-      const key = `${brand}|${month}`;
-      if (key === previousKey) return;
-      previousKey = key;
-      untracked(() => this.previousData.set(null));
-      if (!brand || !month) return;
-      this.api.brandOverview(brand, month).then(
-        (result) => { if (key === previousKey) this.previousData.set(result); },
-        () => { /* the card then says there is no ads data for that month */ },
-      );
-    });
-    // Another month or brand starts on its own figures, not on the month before.
-    effect(() => {
-      this.loadedMonth();
-      this.brand();
-      untracked(() => this.previousOn.set(false));
     });
   }
 
@@ -439,11 +457,15 @@ export class SleekOverviewComponent {
   }
 
   monthLabel(key: string) {
-    return this.months().find((m) => m.monthKey === key)?.label ?? key;
+    return this.months().find((m) => m.monthKey === key)?.label ?? `${this.shortMonth(key)} ${key.slice(0, 4)}`;
   }
 
   noSales() {
     return this.loadedMonth() ? `No sales for ${this.monthLabel(this.loadedMonth())}` : 'No sales report yet';
+  }
+
+  noAds() {
+    return this.shownMonth() ? `No ads data for ${this.monthLabel(this.shownMonth())}` : 'No campaign report yet';
   }
 
   private before(key: string) {
@@ -451,38 +473,46 @@ export class SleekOverviewComponent {
     return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`;
   }
 
-  /** "Oct 2026" */
-  private tabName(key: string) {
-    return `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
+  /** "Oct" */
+  private shortMonth(key: string) {
+    return MONTHS[Number(key.slice(5, 7)) - 1];
   }
 
-  /** A full month against the calendar month before it. Partial months are never compared. */
-  private change(month: SalesMonth, metric: 'revenue' | 'units'): Note {
-    const previous = this.months().find((m) => m.monthKey === this.before(month.monthKey));
-    if (month.partial || previous?.partial) return { text: 'Partial month', tone: '' };
-    if (!previous || previous[metric] <= 0) return { text: 'First month on record', tone: '' };
-    const percent = Math.round(((month[metric] - previous[metric]) / previous[metric]) * 1000) / 10;
-    const name = MONTHS[Number(previous.monthKey.slice(5, 7)) - 1];
-    return { text: `${percent > 0 ? '+' : ''}${percent}% vs ${name}`, tone: percent > 0 ? 'up' : percent < 0 ? 'down' : '' };
-  }
-
-  private adsNumber(ads: BrandOverview['campaign'], previous: BrandOverview['campaign'], month: string): KeyNumber {
-    const difference = ads?.roas != null && previous?.roas != null ? ads.roas - previous.roas : 0;
-    return {
-      name: 'Return on ads', value: ads ? (ads.roas === null ? 'n/a' : `${ads.roas}x`) : '-', tone: difference > 0 ? 'up' : difference < 0 ? 'down' : '',
-      text: ads ? `${money(ads.adSpend, 0)} spent` : month ? 'No ads data' : 'No campaign report yet',
-    };
-  }
-
-  /** Up or down against the month before, only when both are full months. */
-  private productTone(name: string): Note['tone'] {
-    const current = this.months().find((m) => m.monthKey === this.shownMonth());
+  /** The month on screen against the calendar month before it. Only full months are compared. */
+  private change(metric: 'revenue' | 'units'): Note {
+    if (!this.data()?.sales) return { text: this.noSales(), tone: '' };
+    const month = this.month();
+    if (!month) return { text: 'Latest upload', tone: '' };
+    if (month.partial) return { text: month.from.endsWith('-01') ? 'Month not finished' : 'Days missing', tone: '' };
     const previous = this.previousMonth();
-    if (!current || !previous || current.partial || previous.partial) return '';
-    const months = this.split()?.products.find((p) => p.productName === name)?.byMonth;
-    const now = months?.[current.monthKey]?.revenue;
-    const then = months?.[previous.monthKey]?.revenue;
-    return now === undefined || then === undefined || now === then ? '' : now > then ? 'up' : 'down';
+    if (!previous) return { text: month === this.months()[0] ? 'First month' : `No ${this.shortMonth(this.before(month.monthKey))} report`, tone: '' };
+    if (previous.partial || previous[metric] <= 0) return { text: `${this.previousName()} is not complete`, tone: '' };
+    const percent = this.percent(month[metric], previous[metric]);
+    return { text: `${percent > 0 ? '+' : ''}${percent}% vs ${this.previousName()}`, tone: percent > 0 ? 'up' : percent < 0 ? 'down' : '' };
+  }
+
+  /** The same for one product: "-" when the months can't be compared, "New" when it did not sell in the month before. */
+  private productChange(name: string): { change: string; tone: Note['tone'] } {
+    const month = this.month();
+    const previous = this.previousMonth();
+    const split = this.split();
+    if (!month || !previous || month.partial || previous.partial || !split) return { change: split === undefined && previous ? '' : '-', tone: '' };
+    const months = split.products.find((p) => p.productName === name)?.byMonth;
+    const now = months?.[month.monthKey]?.revenue ?? 0;
+    const then = months?.[previous.monthKey]?.revenue ?? 0;
+    if (then <= 0) return { change: 'New', tone: '' };
+    const percent = this.percent(now, then);
+    return { change: `${percent > 0 ? '+' : ''}${percent}%`, tone: percent > 0 ? 'up' : percent < 0 ? 'down' : '' };
+  }
+
+  private percent(now: number, then: number) {
+    return Math.round(((now - then) / then) * 1000) / 10;
+  }
+
+  /** A product's icon and its colour in the revenue chart, and its name without the brand (the sidebar names it). */
+  private look(name: string) {
+    const color = this.chart()?.groups.find((g) => g.full === name)?.color ?? '#22B07A';
+    return { full: name, name: this.withoutBrand(name), icon: productIcon(name), color: color === COLORS[0] ? '#E0A100' : color };
   }
 
   /** Ring segments with round ends. One city on its own is a full circle. */
@@ -500,20 +530,17 @@ export class SleekOverviewComponent {
     });
   }
 
+  private withoutBrand(name: string) {
+    const brand = this.brand().trim().toLowerCase();
+    return (brand && name.toLowerCase().startsWith(`${brand} `) ? name.slice(brand.length).trim() : name) || name;
+  }
+
   /** Without the brand in front and the material in brackets: "Oicia Heavy Duty Cleaver Knife (Stainless Steel)" -> "Heavy Duty Cleaver Knife". */
   private cleanName(name: string) {
-    const brand = this.brand().trim().toLowerCase();
-    let text = name.replace(/\s*\([^)]*\)\s*$/, '').trim();
-    if (brand && text.toLowerCase().startsWith(`${brand} `)) text = text.slice(brand.length).trim();
-    return text || name;
+    return this.withoutBrand(name).replace(/\s*\([^)]*\)\s*$/, '').trim() || name;
   }
 
   /** Shorter still for the chart legend, but never two the same. */
-  /** "Sales from 1-18 Nov 2026" is too long for the card: only the days stay. Changes against the month before stay whole. */
-  private latestNote(note: Note): Note {
-    return note.tone ? note : { ...note, text: note.text.replace(/^Sales from (.*?)(?: \d{4})?$/, '$1') };
-  }
-
   private shortLabels(names: string[]) {
     const short = names.map((name) => {
       // "Heavy Duty Cleaver Knife" -> "Cleaver Knife": describing words go first, then only two words stay ("Brush & Spatula").
@@ -523,13 +550,5 @@ export class SleekOverviewComponent {
       return words.slice(0, words[1] === '&' ? 3 : 2).join(' ');
     });
     return short.map((text, i) => (short.indexOf(text) === short.lastIndexOf(text) ? text : this.cleanName(names[i])));
-  }
-
-  private iconOf(name: string) {
-    if (/knife|cleaver|cutter|chopper/i.test(name) && !/fork|spoon/i.test(name)) return ICONS.knife;
-    if (/fork/i.test(name)) return ICONS.fork;
-    if (/brush|spatula/i.test(name)) return ICONS.brush;
-    if (/spoon|ladle/i.test(name)) return ICONS.spoon;
-    return ICONS.box;
   }
 }

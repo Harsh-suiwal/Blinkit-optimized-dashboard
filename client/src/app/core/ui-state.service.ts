@@ -31,6 +31,8 @@ export class UiStateService {
   readonly sleek = computed(() => this.look() === 'sleek');
   /** Sleek top bar: what the open page says about its data, e.g. "Stock as of 12 Nov 2026" (see core/page-note.ts). */
   readonly pageNote = signal('');
+  /** Sleek: the month picked on Overview, Sales or Advertising, so the other two open on the same one ('' = the latest upload). */
+  readonly pickedMonth = signal('');
   /** The width dragged by the user (0 = never dragged). Sleek starts a little wider than the other looks. */
   private readonly savedSidebarWidth = signal(Number(this.read(SIDEBAR_WIDTH_KEY)) || 0);
   readonly sidebarWidth = computed(() => this.savedSidebarWidth() || (this.sleek() ? 236 : 220));

@@ -1,6 +1,6 @@
 import { Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ApiService } from '../core/api.service';
-import { money, number } from '../core/formatters';
+import { coveredDays, dayRange, money, number } from '../core/formatters';
 import { ProductMonthBrandRow, ProductMonthDetail, ProductMonthRow } from '../core/models';
 import { UiStateService } from '../core/ui-state.service';
 import { brandStripTotal, changeText, compactMoney, computeWins, monthChange, shortMonth, signedMoney, withTiers } from '../core/product-months.logic';
@@ -68,6 +68,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
             @for (m of columns(); track m.monthKey; let i = $index) {
               <div class="card month-card month-card-pick" role="button" tabindex="0" [class.picked]="m.monthKey === cityMonthKey()" [attr.aria-pressed]="m.monthKey === cityMonthKey()" (click)="cityMonth.set(m.monthKey)" (keydown.enter)="cityMonth.set(m.monthKey)">
                 <div class="card-label">{{ m.label }}@if (m.partial) { <span class="badge-partial">{{ ui.sleek() ? 'Partial' : 'Partial month' }}</span> }</div>
+                @if (ui.sleek()) { <span class="sk-days" [title]="coveredDays(m)">{{ dayRange(m.from, m.to) }}</span> }
                 <div class="card-value">{{ money(m.revenue, 0) }}</div>
                 <span class="delta" [class.up]="changeUp(i)" [class.sk-down]="changeDown(i)">{{ changeLabel(i) }}</span>
                 <dl class="month-card-stats">
@@ -196,6 +197,8 @@ export class ProductMonthsComponent {
   readonly loading = signal(false);
   readonly error = signal('');
   readonly money = money;
+  readonly coveredDays = coveredDays;
+  readonly dayRange = dayRange;
   readonly number = number;
   readonly shortMonth = shortMonth;
   readonly signedMoney = signedMoney;

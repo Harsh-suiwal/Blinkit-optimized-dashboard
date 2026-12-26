@@ -31,6 +31,7 @@ import {
   StrategyQuota,
   SalesMonth,
   SalesView,
+  SalesDays,
   SalesMonthComparison,
   SalesMonthUploadResult,
   BrandCostsUploadResult,
@@ -258,6 +259,13 @@ export class ApiService {
 
   salesMonths(brand?: string) {
     return this.get<{ months: SalesMonth[] }>(`/api/sales-months${this.brandQuery(brand)}`);
+  }
+
+  /** One month day by day, in total and per product (null when that month has no sales). */
+  salesDays(month: string, brand?: string) {
+    const query = new URLSearchParams({ month });
+    if (brand) query.set('brand', brand);
+    return this.get<{ month: SalesDays | null }>(`/api/sales-days?${query}`);
   }
 
   salesMonthCompare(months: string[], brand?: string) {

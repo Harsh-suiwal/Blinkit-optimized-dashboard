@@ -6,7 +6,7 @@ import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { AdStockCheck, buildAdStockCheck, buildNonPerforming, NonPerformingCheck, readHiddenFeeders } from '../core/ad-stock-check';
 import { selectionTotals } from '../core/campaign-selection';
-import { brandFor, compareValues, money, number } from '../core/formatters';
+import { adsCoverage, brandFor, compareValues, dayRange, money, monthOption, number, shortDate } from '../core/formatters';
 import {
   CampaignBrandRow, CampaignDailyPoint, CampaignDailyRow, CampaignKeywords, CampaignPeriod, CampaignRow, CampaignSheetFilter,
   CampaignSheetType, CampaignSummary, CampaignTargetingRow, CampaignUploadPlanItem, CampaignUploadPreview, CampaignUploadResult,
@@ -17,6 +17,7 @@ import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
 import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component';
+import { dayLabels } from '../shared/day-axis';
 import { UploadBoxComponent, UploadContext, UploadResult, UploadRun } from '../shared/upload-box.component';
 
 /** One campaign (by name) waiting for a brand; detail lists the sheet(s) and ID(s) it appears under. */
@@ -55,7 +56,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     </section>
     } @else {
     <header class="topbar">
-      <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
+      <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div>@if (ui.sleek() && adsDays(); as p) { <span class="sk-period"><b>{{ periodLabel() }}</b> {{ p.short }} - {{ p.note }}</span> }</div>
       <div class="topbar-right">
         @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn sk-sheet" (click)="exportCampaign()">Get Sheet</button> }
@@ -93,7 +94,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     @if (!ui.modern()) {
     <section class="controls campaign-controls">
       <label class="filter-label" for="periodSelect">Period</label>
-      <select id="periodSelect" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ period.periodLabel }}</option> }</select>
+      <select id="periodSelect" [ngModel]="selectedPeriod()" (ngModelChange)="changePeriod($event)">@for (period of periods(); track period.periodKey) { <option [value]="period.periodKey">{{ periodName(period) }}</option> }</select>
       <div class="sheet-tabs" role="tablist">@for (tab of sheetTabs; track tab) { <button type="button" role="tab" class="sheet-tab" [class.active]="sheetType() === tab" (click)="changeSheetType(tab)">{{ sheetLabel(tab) }}</button> }</div>
       <input id="campaignSearch" type="search" aria-label="Search campaigns" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Search campaign...">    </section>
     }
@@ -168,11 +169,11 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     </section>
     } @else {
     <section class="cards campaign-kpis ad-kpis">
-      <div class="card"><div class="card-label">Total Ad Spend</div><div class="card-value">{{ money(totals().totalAdSpend) }}</div></div>
+      <div class="card"><div class="card-label">Total Ad Spend</div><div class="card-value">{{ rupees(totals().totalAdSpend) }}</div></div>
       <div class="card"><div class="card-label">Impressions</div><div class="card-value">{{ number(totals().totalImpressions) }}</div></div>
       <div class="card"><div class="card-label">Add to Cart</div><div class="card-value">{{ number(totals().totalAtc) }}</div></div>
       <div class="card"><div class="card-label">Qty Sold</div><div class="card-value">{{ number(totals().totalUnits) }}</div></div>
-      <div class="card"><div class="card-label">Total Sales</div><div class="card-value">{{ money(totals().totalSales) }}</div></div>
+      <div class="card"><div class="card-label">Total Sales</div><div class="card-value">{{ rupees(totals().totalSales) }}</div></div>
       <div class="card"><div class="card-label">Overall ROAS</div><div class="card-value">{{ roas(totals().overallRoas) }}</div></div>
       <div class="card"><div class="card-label">New Users</div><div class="card-value">{{ number(totals().totalNewUsers) }}</div></div>
     </section>
@@ -193,7 +194,8 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
                 @else { @for (line of trendLines(); track line.key) { <polyline class="ad-line" [style.stroke]="line.color" [attr.points]="line.points" /> } }
               </svg>
               @for (tick of t.ticks; track $index) { <span class="ad-axis ad-axis-y" [style.top.%]="tick.y">{{ tick.label }}</span> }
-              @for (label of t.labels; track $index) { <span class="ad-axis ad-axis-x" [style.left.%]="label.x">{{ label.text }}</span> }
+              @if (ui.sleek()) { @for (label of t.dayLabels; track label.text) { <span class="ad-axis ad-axis-x sk-day-label" [class.odd]="label.odd" [class.rare]="label.rare" [style.left.%]="label.x">{{ label.text }}</span> } }
+              @else { @for (label of t.labels; track $index) { <span class="ad-axis ad-axis-x" [style.left.%]="label.x">{{ label.text }}</span> } }
               @for (dot of t.dots; track $index) { <span class="ad-dot" [style.left.%]="dot.x" [style.top.%]="dot.y" [style.--dot]="dot.color" [title]="dot.title"></span> }
             </div>
             @if (t.multi) { <p class="muted ad-trend-note">Each line is normalized to its peak for trend comparison; hover over a point to view the actual value.</p> }
@@ -271,13 +273,13 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     </section>
 
     <section class="ad-waste" aria-labelledby="adWasteTitle">
-      <h2 id="adWasteTitle" class="section-title">Wasted ad spend <span class="muted">{{ periodLabel() }} ads @if (stockDate()) { · stock from {{ stockDate() }} } @if (selection().count) { · {{ selection().count }} selected }</span></h2>
+      <h2 id="adWasteTitle" class="section-title">Wasted ad spend <span class="muted">{{ ui.sleek() && adsDays() ? adsDays()!.days : periodLabel() }} ads @if (stockDate()) { · stock from {{ ui.sleek() ? shortDate(stockDate(), true) : stockDate() }} } @if (selection().count) { · {{ selection().count }} selected }</span></h2>
       @if (wasteTiles(); as t) {
         <div class="cards ad-waste-cards">
-          <div class="card"><div class="card-label">Total wasted</div><div class="card-value" [class.ad-bad]="t.total > 0">{{ money(t.total) }}</div><div class="ad-waste-sub">{{ t.sharePct === null ? 'n/a' : t.sharePct + '%' }} of {{ money(t.spend) }} spent</div></div>
-          <div class="card"><div class="card-label">On out-of-stock products</div><div class="card-value">{{ stockRows().length ? money(t.outSpend) : 'n/a' }}</div><div class="ad-waste-sub">@if (stockRows().length) { Out of stock in every feeder · {{ t.products }} {{ t.products === 1 ? 'product' : 'products' }} short @if (t.partlyOutSpend > 0) { · {{ money(t.partlyOutSpend) }} more on products out in some feeders } } @else { No stock report yet }</div></div>
-          <div class="card"><div class="card-label">On non-performing keywords</div><div class="card-value">{{ money(t.keywordSpend) }}</div><div class="ad-waste-sub">{{ t.keywordCount }} {{ t.keywordCount === 1 ? 'keyword or category' : 'keywords or categories' }}</div></div>
-          <div class="card"><div class="card-label">On non-performing campaigns</div><div class="card-value">{{ money(t.campaignSpend) }}</div><div class="ad-waste-sub">{{ t.campaignCount }} {{ t.campaignCount === 1 ? 'campaign' : 'campaigns' }}</div></div>
+          <div class="card"><div class="card-label">Total wasted</div><div class="card-value" [class.ad-bad]="t.total > 0">{{ rupees(t.total) }}</div><div class="ad-waste-sub">{{ t.sharePct === null ? 'n/a' : t.sharePct + '%' }} of {{ rupees(t.spend) }} spent</div></div>
+          <div class="card"><div class="card-label">On out-of-stock products</div><div class="card-value">{{ stockRows().length ? rupees(t.outSpend) : 'n/a' }}</div><div class="ad-waste-sub">@if (stockRows().length) { Out of stock in every feeder · {{ t.products }} {{ t.products === 1 ? 'product' : 'products' }} short @if (t.partlyOutSpend > 0) { · {{ rupees(t.partlyOutSpend) }} more on products out in some feeders } } @else { No stock report yet }</div></div>
+          <div class="card"><div class="card-label">On non-performing keywords</div><div class="card-value">{{ rupees(t.keywordSpend) }}</div><div class="ad-waste-sub">{{ t.keywordCount }} {{ t.keywordCount === 1 ? 'keyword or category' : 'keywords or categories' }}</div></div>
+          <div class="card"><div class="card-label">On non-performing campaigns</div><div class="card-value">{{ rupees(t.campaignSpend) }}</div><div class="ad-waste-sub">{{ t.campaignCount }} {{ t.campaignCount === 1 ? 'campaign' : 'campaigns' }}</div></div>
         </div>
       }
       <div class="ad-waste-tabs" role="tablist">
@@ -503,7 +505,13 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
       keywordSpend: np.keywordSpend, keywordCount: np.keywordCount, campaignSpend: np.campaignSpend, campaignCount: np.campaignCount,
     };
   });
-  readonly periodLabel = computed(() => this.periods().find((p) => p.periodKey === this.selectedPeriod())?.periodLabel ?? '');
+  private readonly period = computed(() => this.periods().find((p) => p.periodKey === this.selectedPeriod()));
+  readonly periodLabel = computed(() => this.period()?.periodLabel ?? '');
+  /** Sleek: the days the ads report on screen covers, and how much of its month that is. */
+  readonly adsDays = computed(() => {
+    const p = this.period();
+    return p?.from ? { ...adsCoverage(p.from, p.to, p.missingDays), short: dayRange(p.from, p.to) } : null;
+  });
 
   // Product focus matches by campaign name; brand focus is resolved server-side.
   private readonly productMatch = computed(() => {
@@ -618,7 +626,16 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
       const t = byDate.get(date)!;
       return key === 'roas' ? (t.adSpend > 0 ? t.sales / t.adSpend : 0) : t[key];
     };
-    const x = (i: number) => Math.round((dates.length === 1 ? 50 : (i / (dates.length - 1)) * 100) * 100) / 100;
+    // Sleek places every day by its date, from the first to the last day of the report, so a day without data leaves a gap in
+    // the dots instead of moving the rest together.
+    const period = this.ui.sleek() ? this.period() : undefined;
+    const dayOf = (date: string) => Number(date.slice(8, 10));
+    const firstDay = dayOf(period?.from ?? dates[0]);
+    const lastDay = dayOf(period?.to ?? dates[dates.length - 1]);
+    const x = (i: number) => {
+      const [at, span] = this.ui.sleek() ? [dayOf(dates[i]) - firstDay, lastDay - firstDay] : [i, dates.length - 1];
+      return Math.round((span <= 0 ? 50 : (at / span) * 100) * 100) / 100;
+    };
     const fmt = (key: TrendKey, value: number) => (key === 'adSpend' || key === 'sales' ? money(value, 0) : key === 'roas' ? this.roas(Math.round(value * 100) / 100) : number(value));
     const trim = (n: number) => String(Math.round(n * 100) / 100);
     const shortOf = (key: TrendKey, value: number) => {
@@ -641,6 +658,7 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
       ticks: [0, 1, 2, 3, 4].map((i) => ({ y: first.y((first.top * i) / 4), label: multi ? `${i * 25}%` : shortOf(first.key, (first.top * i) / 4) })),
       xs: dates.map((_, i) => x(i)),
       labels: dates.map((d, i) => ({ x: x(i), text: this.dayLabel(d) })).filter((_, i) => i % Math.max(1, Math.ceil(dates.length / 8)) === 0),
+      dayLabels: dayLabels(firstDay, lastDay, shortDate(dates[0]).split(' ')[1]),
     };
   });
   /** The chart's plot box on screen, in CSS pixels. Starts at a sensible size and is corrected as soon as the box is measured. */
@@ -737,7 +755,12 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     });
   }
 
-  async ngOnInit() { this.initialized = true; await this.load(); }
+  async ngOnInit() {
+    // Sleek opens on the month picked on Overview or Sales. Set before the brand effect's first run, which loads this period too.
+    if (this.ui.sleek()) this.selectedPeriod.set(this.ui.pickedMonth());
+    this.initialized = true;
+    await this.load(this.selectedPeriod() || undefined);
+  }
   ngOnDestroy() { this.stopResize(); }
   isAdmin() { return this.auth.can('deleteData'); }
   canUpload() { return this.auth.can('upload'); }
@@ -924,7 +947,13 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     return daily.map((d, i) => `${((i / (daily.length - 1)) * 300).toFixed(1)},${(66 - (d[key] / max) * 62).toFixed(1)}`).join(' ');
   }
 
-  async changePeriod(periodKey: string) { this.collapse(); await this.load(periodKey, false); }
+  /** A period in the list. Sleek says which days its report covers. */
+  periodName(period: CampaignPeriod) { return this.ui.sleek() ? monthOption({ label: period.periodLabel, from: period.from, to: period.to }) : period.periodLabel; }
+  /** Sleek writes the headline amounts in whole rupees, so the same amount reads the same on every tab. */
+  rupees(value: number) { return money(value, this.ui.sleek() ? 0 : 2); }
+  readonly shortDate = shortDate;
+
+  async changePeriod(periodKey: string) { this.ui.pickedMonth.set(periodKey); this.collapse(); await this.load(periodKey, false); }
   async changeSheetType(type: CampaignSheetFilter) { this.sheetType.set(type); this.collapse(); await this.load(this.selectedPeriod() || undefined, false); }
 
   async toggleExpand(row: CampaignRow) {

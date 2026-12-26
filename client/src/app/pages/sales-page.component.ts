@@ -1,7 +1,7 @@
 ﻿import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
-import { compareValues, money, number, periodText } from '../core/formatters';
+import { compareValues, dayRange, money, monthOption, number, periodText } from '../core/formatters';
 import { BrandUpload, CityRow, ProductCitySalesRow, ProductSalesRow, SalesBrandRow, SalesMonth, SalesSummary, SalesView } from '../core/models';
 import { usePageNote } from '../core/page-note';
 import { UiStateService } from '../core/ui-state.service';
@@ -11,6 +11,8 @@ import { ClearDataDialogComponent } from '../shared/clear-data-dialog.component'
 import { FEEDER_CITY_MAP, feederCities } from '../core/feeder-map';
 import { ProductMonthsComponent } from './product-months.component';
 import { MonthlyPageComponent } from './monthly-page.component';
+import { productIcon } from '../shared/product-icon';
+import { SleekDailyComponent } from '../shared/sleek-daily.component';
 import { MvRollComponent } from '../shared/mv-roll.component';
 import { MvBusyDirective } from '../shared/mv-busy.directive';
 import { DUPLICATE_UPLOAD, UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
@@ -22,7 +24,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
 
 @Component({
   selector: 'app-sales-page',
-  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent, UploadBoxComponent, MonthlyPageComponent, MvRollComponent, MvBusyDirective],
+  imports: [BrandFilterComponent, BrandNoDataComponent, ClearDataDialogComponent, ProductMonthsComponent, UploadBoxComponent, MonthlyPageComponent, MvRollComponent, MvBusyDirective, SleekDailyComponent],
   template: `
     @if (ui.modern()) {
     <section class="mv-titlebar mv-chrome">
@@ -54,7 +56,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     </section>
     } @else {
     <header class="topbar">
-      <div class="topbar-left"><div><h1>{{ view() === 'months' ? 'Sales by month' : view() === 'product' ? 'Sales by product' : 'Sales by city' }}</h1><span class="muted">{{ lastUpdated() }}</span></div>@if (ui.sleek() && view() !== 'months' && bannerTitle()) { <span class="sk-period" [title]="bannerTooltip()"><b>{{ bannerTitle() }}</b> {{ bannerDetail() }}</span> }</div>
+      <div class="topbar-left"><div><h1>{{ view() === 'months' ? 'Sales by month' : view() === 'product' ? 'Sales by product' : 'Sales by city' }}</h1><span class="muted">{{ lastUpdated() }}</span></div>@if (ui.sleek() && view() !== 'months' && bannerTitle()) { <span class="sk-period" [title]="bannerTooltip()"><b>{{ bannerTitle() }}</b> {{ sleekDetail() }}</span> }</div>
       <div class="topbar-right">
         @if (canUpload()) { <app-upload-box label="Upload Sales Report" accept=".xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn sk-sheet" (click)="getSheet()">Get Sheet</button> }
@@ -69,7 +71,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
           <label class="filter-label" for="salesMonthEmpty">Report month</label>
           <select id="salesMonthEmpty" class="styled-select" aria-label="Report month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
             <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
-            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+            @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ monthName(m) }}</option> }
           </select>
         </section>
       }
@@ -91,7 +93,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
       <label class="filter-label" for="salesMonth">Report month</label>
       <select id="salesMonth" class="styled-select" aria-label="Report month shown" [value]="selectedMonth()" (change)="selectMonth($event)">
         <option value="" [selected]="selectedMonth() === ''">{{ latestOptionLabel() }}</option>
-        @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ m.label }}{{ m.partial ? ' (partial)' : '' }}</option> }
+        @for (m of monthOptions(); track m.monthKey) { <option [value]="m.monthKey" [selected]="m.monthKey === selectedMonth()">{{ monthName(m) }}</option> }
       </select>
       @if (bannerTitle()) { <span class="month-banner" [title]="bannerTooltip()"><strong>{{ bannerTitle() }}</strong>@if (bannerDetail()) { <span class="muted"> · {{ bannerDetail() }}</span> }</span> }
     </section>
@@ -152,7 +154,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     } @else {
     <section class="cards">
       <div class="card sk-rupee"><div class="card-label">{{ ui.focusedFeeder() ? 'Feeder Revenue' : 'Total Revenue' }}</div><div class="card-value">{{ money(ui.focusedFeeder() ? feederSummary().revenue : summary().totalRevenue) }}</div>@if (ui.sleek()) { <span class="sk-sub">{{ ui.focusedFeeder() ? ui.focusedFeeder() + ' feeder' : periodNote() }}</span> }</div>
-      <div class="card"><div class="card-label">Total Units Sold</div><div class="card-value">{{ full(ui.focusedFeeder() ? feederSummary().units : summary().totalUnits) }}</div>@if (ui.sleek()) { <span class="sk-sub">Across {{ filteredRows().length }} {{ filteredRows().length === 1 ? 'city' : 'cities' }}</span> }</div>
+      <div class="card sk-units"><div class="card-label">Total Units Sold</div><div class="card-value">{{ full(ui.focusedFeeder() ? feederSummary().units : summary().totalUnits) }}</div>@if (ui.sleek()) { <span class="sk-sub">Across {{ filteredRows().length }} {{ filteredRows().length === 1 ? 'city' : 'cities' }}</span> }</div>
       <div class="card sk-orders"><div class="card-label">{{ ui.focusedFeeder() ? 'Product Orders*' : 'Total Unique Orders' }}</div><div class="card-value">{{ full(ui.focusedFeeder() ? (feederOrderMetricsReady() ? feederSummary().orders : 'N/A') : ordersLabel()) }}</div>@if (ui.sleek() && !ui.focusedFeeder() && summary().totalOrders > 0) { <span class="sk-sub">{{ money(summary().totalRevenue / summary().totalOrders) }} per order</span> }</div>
       <div class="card card-hover-list sk-city" [attr.tabindex]="topCities().length ? 0 : null">
         <div class="card-label">{{ ui.focusedFeeder() ? 'Cities in Feeder' : 'Top City' }} @if (topCities().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ ui.focusedFeeder() ? feederSummary().cities : (summary().topCity || '-') }}</div>
@@ -173,6 +175,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
       </div>
     </section>
     }
+    @if (ui.sleek() && !ui.focusedFeeder() && dailyMonth(); as month) { <app-sleek-daily [brand]="ui.focusedBrand()" [month]="month" [monthName]="bannerTitle()" /> }
     <section class="legend">
       <span class="legend-item"><span class="dot dot-top"></span> Top 25%</span>
       <span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span>
@@ -186,7 +189,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
     </section>
     } @else {
     <section class="table-wrap">
-      @if (ui.sleek()) { <div class="sk-table-head"><h3>{{ isFocused() ? 'Cities in view' : 'All cities' }}</h3><span class="sk-table-note">{{ displayedRows().length }} {{ displayedRows().length === 1 ? 'city' : 'cities' }}</span><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span></div> }
+      @if (ui.sleek()) { <div class="sk-table-head"><h3>{{ ui.focusedFeeder() ? 'Cities in view' : 'All cities' }}</h3><span class="sk-table-note">{{ displayedRows().length }} {{ displayedRows().length === 1 ? 'city' : 'cities' }}</span><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span></div> }
       <table id="cityTable"><thead><tr><th>Rank</th><th (click)="sortBy('city')">City {{ sortIndicator('city') }}</th><th (click)="sortBy('revenue')">Revenue {{ sortIndicator('revenue') }}</th><th (click)="sortBy('units')">Units Sold {{ sortIndicator('units') }}</th><th (click)="sortBy('orderCount')">Orders {{ sortIndicator('orderCount') }}</th><th (click)="sortBy('avgOrderValue')">Avg Order Value {{ sortIndicator('avgOrderValue') }}</th><th (click)="sortBy('topProduct')">Best-Selling Product {{ sortIndicator('topProduct') }}</th><th>Trend vs {{ selectedMonth() ? 'Previous Month' : 'Last Upload' }}</th><th></th></tr></thead><tbody>
         @for (row of displayedRows(); track row.city; let index = $index) {
           <tr [class.row-top]="row.tier === 'top'" [class.row-low]="row.tier === 'low'">
@@ -245,6 +248,7 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         </div>
         <div class="card"><div class="card-label">Cities Sold In</div><div class="card-value">{{ product.cities.length }}</div></div>
       </section>
+      @if (ui.sleek() && dailyMonth(); as month) { <app-sleek-daily [brand]="ui.focusedBrand()" [month]="month" [monthName]="bannerTitle()" [product]="product" /> }
       <section class="legend">
         <span class="legend-item"><span class="dot dot-top"></span> Top 25% cities</span>
         <span class="legend-item"><span class="dot dot-low"></span> Bottom 25% cities</span>
@@ -259,15 +263,27 @@ const TOP_CITY_LIMIT = 7; // how many cities the Top City hover list shows
         </tbody><tfoot><tr><td></td><td><strong>Total</strong></td><td><strong>{{ money(product.revenue) }}</strong></td><td><strong>100%</strong></td><td><strong>{{ product.units }}</strong></td><td><strong>{{ product.orderCount }}</strong></td><td><strong>{{ money(productAov()) }}</strong></td></tr></tfoot></table>
         @if (!displayedProductCities().length) { <p class="muted">No city-level sales recorded for this product.</p> }
       </section>
+    } @else if (ui.sleek()) {
+      <section class="cards">
+        <div class="card sk-rupee"><div class="card-label">Total Revenue</div><div class="card-value">{{ money(allProducts().revenue) }}</div><span class="sk-sub">{{ periodNote() }}</span></div>
+        <div class="card sk-units"><div class="card-label">Total Units Sold</div><div class="card-value">{{ full(allProducts().units) }}</div><span class="sk-sub">Across {{ rows().length }} {{ rows().length === 1 ? 'city' : 'cities' }}</span></div>
+        <div class="card sk-orders"><div class="card-label">Total Unique Orders</div><div class="card-value">{{ full(allProducts().orders) }}</div>@if (allProducts().orders > 0) { <span class="sk-sub">{{ money(allProducts().revenue / allProducts().orders) }} per order</span> }</div>
+        <div class="card sk-trend"><div class="card-label">Products Sold</div><div class="card-value">{{ feederProductRows().length }}</div><span class="sk-sub">With at least one sale</span></div>
+      </section>
+      @if (dailyMonth(); as month) { <app-sleek-daily [brand]="ui.focusedBrand()" [month]="month" [monthName]="bannerTitle()" /> }
     } @else {
       <p class="muted brand-note">Pick a product from the dropdown above (or click one in the list below) to see its revenue in every city.</p>
     }
     <section class="table-wrap">
+      @if (ui.sleek()) {
+      <div class="sk-table-head"><h3>All products</h3><span class="sk-table-note">Contribution = share of total revenue. Click a product to see its revenue in every city.</span></div>
+      } @else {
       <h3>All products</h3>
       <p class="muted">Click a product to see its city-wise revenue. Orders are orders that contain the product.</p>
-      <table id="productListTable"><thead><tr><th>Rank</th><th (click)="sortProductsBy('productName')">Product {{ productSortIndicator('productName') }}</th><th>Brand</th><th (click)="sortProductsBy('revenue')">Revenue {{ productSortIndicator('revenue') }}</th><th (click)="sortProductsBy('units')">Units Sold {{ productSortIndicator('units') }}</th><th (click)="sortProductsBy('orderCount')">Orders {{ productSortIndicator('orderCount') }}</th><th (click)="sortProductsBy('avgOrderValue')">Avg Order Value {{ productSortIndicator('avgOrderValue') }}</th><th (click)="sortProductsBy('topCity')">Top City {{ productSortIndicator('topCity') }}</th></tr></thead><tbody>
+      }
+      <table id="productListTable"><thead><tr><th>Rank</th><th (click)="sortProductsBy('productName')">Product {{ productSortIndicator('productName') }}</th><th>Brand</th><th (click)="sortProductsBy('revenue')">Revenue {{ productSortIndicator('revenue') }}</th>@if (ui.sleek()) { <th (click)="sortProductsBy('revenue')">Contribution</th> }<th (click)="sortProductsBy('units')">Units Sold {{ productSortIndicator('units') }}</th><th (click)="sortProductsBy('orderCount')">Orders {{ productSortIndicator('orderCount') }}</th><th (click)="sortProductsBy('avgOrderValue')">Avg Order Value {{ productSortIndicator('avgOrderValue') }}</th><th (click)="sortProductsBy('topCity')">Top City {{ productSortIndicator('topCity') }}</th></tr></thead><tbody>
         @for (row of listedProducts(); track row.productName + '::' + row.brandName; let index = $index) {
-          <tr (click)="selectProduct(row)" [style.cursor]="'pointer'" [style.font-weight]="isSelectedProduct(row) ? '700' : '400'"><td>{{ index + 1 }}</td><td>{{ isSelectedProduct(row) ? '> ' : '' }}{{ ui.productName(row.productName) }}</td><td>{{ row.brandName || '-' }}</td><td>{{ money(row.revenue) }}@if (ui.sleek()) { <span class="sk-meter" aria-hidden="true"><i [style.width.%]="(row.revenue / listTopRevenue()) * 100"></i></span> }</td><td>{{ row.units }}</td><td>{{ row.orderCount }}</td><td>{{ money(row.avgOrderValue) }}</td><td>{{ row.topCity || 'No data' }}</td></tr>
+          <tr (click)="selectProduct(row)" [class.sk-on]="ui.sleek() && isSelectedProduct(row)" [style.cursor]="'pointer'" [style.font-weight]="isSelectedProduct(row) ? '700' : '400'"><td>{{ index + 1 }}</td><td>@if (ui.sleek()) { <span class="sk-prod"><span class="sk-product-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="productIcon(row.productName)"/></svg></span>{{ ui.productName(row.productName) }}</span> } @else { {{ isSelectedProduct(row) ? '> ' : '' }}{{ ui.productName(row.productName) }} }</td><td>{{ row.brandName || '-' }}</td><td>{{ money(row.revenue) }}@if (ui.sleek()) { <span class="sk-meter" aria-hidden="true"><i [style.width.%]="(row.revenue / listTopRevenue()) * 100"></i></span> }</td>@if (ui.sleek()) { <td>{{ contribution(row.revenue) }}</td> }<td>{{ row.units }}</td><td>{{ row.orderCount }}</td><td>{{ money(row.avgOrderValue) }}</td><td>{{ row.topCity || 'No data' }}</td></tr>
         }
       </tbody></table>
       @if (!listedProducts().length) { <p class="muted">No products found. Upload the sales report, or clear the search box.</p> }
@@ -442,6 +458,7 @@ export class SalesPageComponent implements OnInit {
   });
   readonly displayedRows = computed(() => this.sortRows());
   readonly money = money;
+  readonly productIcon = productIcon;
   readonly sortKey = signal<keyof CityRow>('revenue');
   readonly sortAsc = signal(false);
   private initialized = false;
@@ -468,8 +485,28 @@ export class SalesPageComponent implements OnInit {
   readonly shareColors = ['#FFC442', '#FE974A', '#50B4FF', '#0063FF', '#3DD598'];
   /** Sleek writes whole numbers with Indian commas (1,331); the other looks keep them as they come. */
   full(value: number | string) { return this.ui.sleek() && typeof value === 'number' ? number(value) : value; }
-  /** "November 2026, 1-18 Nov" under the revenue card. */
-  periodNote() { return [this.bannerTitle(), this.bannerDetail().split(' · ')[0]].filter(Boolean).join(', '); }
+  /** "1-31 Oct 2026" under the revenue card. */
+  periodNote() { return periodText(this.salesView()?.from, this.salesView()?.to) || this.bannerTitle(); }
+  /** "1-31 Oct - Full month" beside the page title. */
+  sleekDetail() {
+    const v = this.salesView();
+    const days = dayRange(v?.from, v?.to);
+    return v?.monthKey && days ? `${days} - ${v.partial ? 'Partial month' : 'Full month'}` : '';
+  }
+  /** A month in the "Report month" lists. Sleek says which days it covers. */
+  monthName(month: SalesMonth) { return this.ui.sleek() ? monthOption(month) : `${month.label}${month.partial ? ' (partial)' : ''}`; }
+  /** The month of the daily chart; none when the latest uploads of several brands are for different months. */
+  dailyMonth() { return this.rows().length ? this.salesView()?.monthKey ?? '' : ''; }
+  /** Everything in the report, whatever feeder city is picked on the City wise tab. */
+  readonly allProducts = computed(() => this.rows().reduce(
+    (sum, row) => ({ revenue: sum.revenue + row.revenue, units: sum.units + row.units, orders: sum.orders + (row.orderCount || 0) }),
+    { revenue: 0, units: 0, orders: 0 },
+  ));
+  /** A product's share of all revenue, with 2 decimals as on Blinkit's dashboard. */
+  contribution(revenue: number) {
+    const total = this.allProducts().revenue;
+    return total > 0 ? `${((revenue / total) * 100).toFixed(2)}%` : '-';
+  }
   /** Length of the small bars under a city's revenue: 100% = the biggest city in view. */
   revenueShare(revenue: number) {
     const max = this.topCities()[0]?.revenue ?? 0;
@@ -505,7 +542,9 @@ export class SalesPageComponent implements OnInit {
   }
   productSortIndicator(key: ProductSortKey) { return this.productSortKey() === key ? (this.productSortAsc() ? '↑' : '↓') : ''; }
   setView(view: 'city' | 'product' | 'months') { this.view.set(view); }
-  selectMonth(event: Event) { this.selectedMonth.set((event.target as HTMLSelectElement).value); void this.load(); }
+  selectMonth(event: Event) { this.showMonth((event.target as HTMLSelectElement).value); void this.load(); }
+  /** The picked month is kept for Sleek, where Overview and Advertising open on it too. */
+  private showMonth(month: string) { this.selectedMonth.set(month); this.ui.pickedMonth.set(month); }
   /** The month on screen, e.g. "October 2026". */
   bannerTitle() {
     const v = this.salesView();
@@ -560,7 +599,7 @@ export class SalesPageComponent implements OnInit {
   readonly uploadRun: UploadRun = async (file, ctx) => {
     const result = await this.api.uploadSales(file, ctx.options);
     if (result.duplicate) return DUPLICATE_UPLOAD;
-    this.selectedMonth.set(''); // show what was just uploaded
+    this.showMonth(''); // show what was just uploaded
     this.ui.refreshLookups();
     await this.load();
     return { type: 'success', text: `Uploaded successfully - ${result.orderRowCount} order rows for ${(result.brands ?? []).join(', ') || 'your brands'}.` };
@@ -603,7 +642,7 @@ export class SalesPageComponent implements OnInit {
       await this.api.clearSalesHistory(brand || undefined);
       this.ui.refreshLookups();
       this.undoStack = [];
-      this.selectedMonth.set('');
+      this.showMonth('');
       await this.load();
       this.setStatus(brand ? `Sales data for ${brand} cleared.` : 'All sales data and history cleared.', 'success');
     } catch (error) { this.setStatus(this.message(error), 'error'); }
@@ -635,6 +674,7 @@ export class SalesPageComponent implements OnInit {
     try {
       // The month list first: a month this brand doesn't have falls back to the latest upload.
       this.monthOptions.set(await this.api.salesMonths(brand || undefined).then((r) => [...r.months].reverse(), () => this.monthOptions()));
+      if (this.ui.sleek()) this.selectedMonth.set(this.ui.pickedMonth());
       if (this.selectedMonth() && !this.monthOptions().some((m) => m.monthKey === this.selectedMonth())) this.selectedMonth.set('');
       // No auto-jump to an older month when the latest upload is gone: Clear must leave the page empty. Earlier months stay in the month picker.
       const month = this.selectedMonth();

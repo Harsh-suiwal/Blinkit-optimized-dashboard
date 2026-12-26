@@ -146,6 +146,24 @@ function listPeriods(store) {
     .map((periodKey) => ({ periodKey, periodLabel: periodLabelFor(periodKey) }));
 }
 
+/**
+ * Which days a period's rows cover: { from, to, missingDays }. missingDays are the days between the first and the
+ * last one without a single row, as YYYY-MM-DD (the report has no data for them). Null without rows.
+ */
+function dateCoverage(rows) {
+  if (!rows.length) return null;
+  const days = Array.from(new Set(rows.map((r) => r.date))).sort();
+  const from = days[0];
+  const to = days[days.length - 1];
+  const have = new Set(days);
+  const missingDays = [];
+  for (let t = Date.parse(from); t < Date.parse(to); t += 86400000) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    if (!have.has(day)) missingDays.push(day);
+  }
+  return { from, to, missingDays };
+}
+
 function getLatestPeriodKey(store) {
   const periods = listPeriods(store);
   return periods.length ? periods[periods.length - 1].periodKey : null;
@@ -407,6 +425,7 @@ module.exports = {
   listUnresolvedCampaigns,
   upsertUpload,
   listPeriods,
+  dateCoverage,
   getLatestPeriodKey,
   resolvePeriodKey,
   getLastUploadedDate,
