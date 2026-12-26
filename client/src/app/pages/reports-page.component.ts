@@ -10,6 +10,14 @@ import { MvRollComponent } from '../shared/mv-roll.component';
 
 type InputGroup = 'price' | 'availability' | 'decisions';
 
+/** Sleek: the slides' navy and blue become the look's teal and blue, on screen and in the PDF. Only colours change, never the layout. */
+const SLEEK_SLIDES: Record<string, string> = {
+  '#17375E': '#0F3F4A', '#14516A': '#128687', '#1B4170': '#175E66', '#1F4E79': '#0B5CD6', '#0F6B78': '#128687', '#2E7D5B': '#1E8E63',
+  '#B14040': '#C8323A', '#D9A04A': '#FFC442', '#2F4B6E': '#0B5CD6', '#6E7B8F': '#8A909B', '#E6EFF0': '#E3F7F7', '#F2F4F8': '#F5F6F8',
+  '#E8EBF0': '#ECEEF2', '#E3E7EE': '#E1E3E9', '#1A2330': '#101114',
+};
+const SLIDE_COLORS = new RegExp(Object.keys(SLEEK_SLIDES).join('|'), 'gi');
+
 /**
  * Reports: a client-ready, slide-style report for the brand picked in the sidebar, drawn with real charts.
  * "Export as PDF" opens the browser's print dialog (select "Save as PDF"). Optional details not automatically
@@ -34,7 +42,7 @@ type InputGroup = 'price' | 'availability' | 'decisions';
     <header class="topbar report-controls">
       <div class="topbar-left"><div><h1>Brand Reports</h1><span class="muted">{{ brand() || 'Select a brand' }}</span></div></div>
       @if (data()) {
-        <div class="topbar-right"><button type="button" class="upload-btn" (click)="print()">Export as PDF</button></div>
+        <div class="topbar-right"><button type="button" class="upload-btn sk-sheet" (click)="print()">Export as PDF</button></div>
       }
     </header>
 
@@ -56,7 +64,7 @@ type InputGroup = 'price' | 'availability' | 'decisions';
 
             @if (isAdmin()) {
               <div class="rp-block">
-                <label class="rp-check"><input type="checkbox" [checked]="includeProfit()" (change)="includeProfit.set(checked($event))"> <b>Include Profit & Cost Analysis</b></label>
+                <label class="rp-check sk-switch"><input type="checkbox" [checked]="includeProfit()" (change)="includeProfit.set(checked($event))"> <b>Include Profit & Cost Analysis</b></label>
                 <p class="muted rp-help">Adds a Profit & ROI section and references your cost sheet for break-even ROAS. Disable for client-facing reports.</p>
               </div>
             }
@@ -106,7 +114,7 @@ type InputGroup = 'price' | 'availability' | 'decisions';
 
             <div class="rp-block">
               <label class="rp-head" for="reportZoom">Preview Scale</label>
-              <select id="reportZoom" class="styled-select" [value]="zoom()" (change)="setZoom($event)">
+              <select id="reportZoom" class="styled-select sk-zoom" [value]="zoom()" (change)="setZoom($event)">
                 <option value="0.45">Compact</option><option value="0.6">Standard</option><option value="0.8">Large</option><option value="1">Actual Size</option>
               </select>
               <p class="muted rp-help">Export as PDF opens your browser's print dialog — select 'Save as PDF'. Pages are pre-formatted in landscape with no margins.</p>
@@ -122,6 +130,15 @@ type InputGroup = 'price' | 'availability' | 'decisions';
             @if (!d.available.sales && !d.available.ads) {
               <section class="overview-empty"><h2>No Data Available</h2><p class="muted">Upload this brand's monthly sales (Trends) or advertising data to begin.</p></section>
             } @else {
+              @if (ui.sleek()) {
+                <div class="sk-stage-head report-controls">
+                  <h2>Preview <small>{{ pageCount() }} pages</small></h2>
+                  <span class="filter-label" id="previewScale">Preview Scale</span>
+                  <div class="sheet-tabs" role="group" aria-labelledby="previewScale">
+                    @for (size of previewSizes; track size.zoom) { <button type="button" class="sheet-tab" [class.active]="zoom() === size.zoom" [attr.aria-pressed]="zoom() === size.zoom" (click)="zoom.set(size.zoom)">{{ size.label }}</button> }
+                  </div>
+                </div>
+              }
               <div class="report-preview" [style.zoom]="zoom()" [innerHTML]="html()"></div>
             }
           } @else if (loading()) {
@@ -147,7 +164,11 @@ export class ReportsPageComponent {
   readonly sections = signal<Record<string, boolean>>({});
   readonly inputs = signal<ReportInputs>(emptyInputs());
   readonly use = signal<Record<InputGroup, boolean>>({ price: true, availability: true, decisions: true });
-  readonly zoom = signal(0.6);
+  /** Sleek has a wider side panel, so its Standard size is a little smaller: a whole slide fits beside the panel at 1440px. */
+  private readonly standardZoom = this.ui.sleek() ? 0.53 : 0.6;
+  readonly zoom = signal(this.standardZoom);
+  /** Sleek: the preview scale as buttons above the pages (the same four sizes as the list in the panel). */
+  readonly previewSizes = [{ zoom: 0.45, label: 'Compact' }, { zoom: this.standardZoom, label: 'Standard' }, { zoom: 0.8, label: 'Large' }, { zoom: 1, label: 'Actual Size' }];
   readonly sectionList = REPORT_SECTIONS;
   readonly isAdmin = computed(() => this.auth.can('profit'));
   private requestId = 0;
@@ -174,7 +195,7 @@ export class ReportsPageComponent {
   /** The finished report. Every figure and text in it is escaped by renderReport, so it is safe to show as HTML. */
   readonly html = computed(() => {
     const raw = this.raw();
-    return raw ? this.sanitizer.bypassSecurityTrustHtml(raw) : '';
+    return raw ? this.sanitizer.bypassSecurityTrustHtml(this.ui.sleek() ? raw.replace(SLIDE_COLORS, (color) => SLEEK_SLIDES[color.toUpperCase()]) : raw) : '';
   });
   private readonly raw = computed(() => {
     const d = this.data();

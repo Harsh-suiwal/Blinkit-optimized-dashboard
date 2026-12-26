@@ -12,6 +12,7 @@ import {
   CampaignSheetType, CampaignSummary, CampaignTargetingRow, CampaignUploadPlanItem, CampaignUploadPreview, CampaignUploadResult,
   ProductRow,
 } from '../core/models';
+import { usePageNote } from '../core/page-note';
 import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
@@ -57,8 +58,8 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       <div class="topbar-left"><div><h1>Advertising</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
         @if (canUpload()) { <app-upload-box label="Upload Campaign Sheet" accept=".xls,.xlsx" [run]="uploadRun" /> }
-        @if (!ui.presenting()) { <button class="secondary-btn" (click)="exportCampaign()">Get Sheet</button> }
-        @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
+        @if (!ui.presenting()) { <button class="secondary-btn sk-sheet" (click)="exportCampaign()">Get Sheet</button> }
+        @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">{{ ui.sleek() ? '' : '🗑️ ' }}Clear Data</button> }
       </div>
     </header>
     <div class="upload-status" [class.success]="statusType() === 'success'" [class.error]="statusType() === 'error'">{{ status() }}</div>
@@ -179,7 +180,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
     <section class="ad-trend">
       <div class="ad-trend-head">
         <h2 class="section-title">Trends <span class="muted">daily @if (selection().count) { - {{ selection().count }} selected }</span></h2>
-        <div class="ad-trend-pills" role="group" aria-label="Metrics to draw (tick several to compare)">@for (metric of trendMetrics; track metric.key) { <button type="button" class="ad-pill" [class.active]="isTrendOn(metric.key)" [attr.aria-pressed]="isTrendOn(metric.key)" [style.--pill]="metric.color" title="Click to show or hide this line" (click)="toggleTrend(metric.key)"><span class="ad-swatch" [style.background]="metric.color"></span>{{ metric.label }}</button> }</div>
+        <div class="ad-trend-pills" role="group" aria-label="Metrics to draw (tick several to compare)">@for (metric of trendMetrics; track metric.key) { <button type="button" class="ad-pill" [class.active]="isTrendOn(metric.key)" [attr.aria-pressed]="isTrendOn(metric.key)" [style.--pill]="trendColor(metric)" title="Click to show or hide this line" (click)="toggleTrend(metric.key)"><span class="ad-swatch" [style.background]="trendColor(metric)"></span>{{ metric.label }}</button> }</div>
       </div>
       <div class="ad-trend-body">
         <div class="ad-trend-chart">
@@ -188,7 +189,8 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
               @for (tick of t.ticks; track $index) { <span class="ad-gridline" [style.top.%]="tick.y"></span> }
               <!-- The line is drawn in real screen pixels (the box is measured), with an ordinary stroke: nothing here depends on a browser-specific SVG feature. -->
               <svg [attr.viewBox]="'0 0 ' + plotSize().w + ' ' + plotSize().h" preserveAspectRatio="none" aria-hidden="true">
-                @for (line of trendLines(); track line.key) { <polyline class="ad-line" [style.stroke]="line.color" [attr.points]="line.points" /> }
+                @if (ui.sleek()) { @for (line of smoothLines(); track line.key) { @if (line.area) { <path class="sk-area" [style.fill]="line.color" [attr.d]="line.area" /> } <path class="ad-line" pathLength="1" [style.stroke]="line.color" [attr.d]="line.d" /> } }
+                @else { @for (line of trendLines(); track line.key) { <polyline class="ad-line" [style.stroke]="line.color" [attr.points]="line.points" /> } }
               </svg>
               @for (tick of t.ticks; track $index) { <span class="ad-axis ad-axis-y" [style.top.%]="tick.y">{{ tick.label }}</span> }
               @for (label of t.labels; track $index) { <span class="ad-axis ad-axis-x" [style.left.%]="label.x">{{ label.text }}</span> }
@@ -218,6 +220,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
       </section>
     }
     <section class="table-wrap">
+      @if (ui.sleek()) { <div class="sk-table-head"><h3>Campaigns</h3><span class="sk-table-note">Click a campaign for its keyword/category breakdown and daily trend.</span><span class="legend-item"><span class="dot dot-top"></span> Top 25%</span><span class="legend-item"><span class="dot dot-low"></span> Bottom 25%</span></div> }
       <table id="campaignListTable" [class.has-select]="showSelect()"><thead><tr>
         <th class="select-col" [class.col-hidden]="!showSelect()"><input type="checkbox" [checked]="allShownSelected()" [indeterminate]="selectedRows().length > 0 && !allShownSelected()" (change)="toggleSelectAll()" aria-label="Select all campaigns shown"></th>
         <th class="ad-edge ad-edge-left" [class.open]="showSelect()" aria-label="Select Ads" (click)="toggleSelectColumn()" (contextmenu)="openMenu($event, 'left')" (mouseenter)="showTip($event, 'Select Ads')" (mouseleave)="hideTip()">{{ showSelect() ? '→' : '←' }}</th>
@@ -238,7 +241,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
             <td [style.max-width.px]="w('brandName')" [class.ad-clip]="w('brandName') !== null">{{ row.brandName }}</td>
             <td [style.max-width.px]="w('sheetType')" [class.ad-clip]="w('sheetType') !== null">{{ sheetLabel(row.sheetType) }}</td>
             <td [style.max-width.px]="w('targeting')" [class.ad-clip]="w('targeting') !== null">{{ row.targetingTypes.join(', ') }}</td>
-            @for (col of numCols(); track col.key) { <td class="num" [style.max-width.px]="w(col.key)" [class.ad-clip]="w(col.key) !== null">{{ col.cell(row) }}</td> }
+            @for (col of numCols(); track col.key) { <td class="num" [class.sk-roas]="col.key === 'roas'" [style.max-width.px]="w(col.key)" [class.ad-clip]="w(col.key) !== null">{{ col.cell(row) }}</td> }
             <td (click)="$event.stopPropagation()">@if (isAdmin()) { <button class="delete-btn" [class.confirming]="pendingDelete() === rowKey(row)" (click)="deleteCampaign(row)">{{ pendingDelete() === rowKey(row) ? 'Confirm?' : '🗑️' }}</button> }</td>
           </tr>
           @if (expandedKey() === rowKey(row)) {
@@ -293,7 +296,7 @@ const SHEET_LABELS: Record<CampaignSheetFilter, string> = {
                     @for (loc of product.locations; track loc.warehouseName; let first = $first) {
                       <tr [class.ad-waste-group]="first">
                         @if (first) {
-                          <td class="ad-waste-product" [attr.rowspan]="product.locations.length"><div>{{ product.productName }}</div><div class="muted ad-waste-meta">{{ product.outEverywhere ? 'Out of stock in every feeder' : product.locations.length + ' of ' + (product.locations.length + product.okCount) + ' feeders short' }}</div></td>
+                          <td class="ad-waste-product" [attr.rowspan]="product.locations.length"><div>{{ ui.productName(product.productName) }}</div><div class="muted ad-waste-meta">{{ product.outEverywhere ? 'Out of stock in every feeder' : product.locations.length + ' of ' + (product.locations.length + product.okCount) + ' feeders short' }}</div></td>
                         }
                         <td [title]="loc.warehouseName"><div>{{ loc.label }}</div>@if (loc.cities) { <div class="muted ad-waste-meta">{{ loc.cities }}</div> }</td>
                         <td class="ad-waste-center"><span class="status-pill" [class]="'status-' + loc.health.key" [title]="loc.health.tip">{{ loc.health.label }}</span></td>
@@ -619,6 +622,7 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     const fmt = (key: TrendKey, value: number) => (key === 'adSpend' || key === 'sales' ? money(value, 0) : key === 'roas' ? this.roas(Math.round(value * 100) / 100) : number(value));
     const trim = (n: number) => String(Math.round(n * 100) / 100);
     const shortOf = (key: TrendKey, value: number) => {
+      if (this.ui.sleek()) return fmt(key, value); // Sleek writes every number in full
       const text = value >= 100000 ? `${trim(value / 100000)}L` : value >= 1000 ? `${trim(value / 1000)}K` : trim(value);
       return key === 'adSpend' || key === 'sales' ? `₹${text}` : key === 'roas' ? `${text}x` : text;
     };
@@ -626,7 +630,7 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     const series = on.map((m) => {
       const values = dates.map((d) => valueOf(m.key, d));
       const top = this.niceCeiling(Math.max(...values));
-      return { ...m, values, top, y: (value: number) => Math.round((100 - (value / top) * 100) * 100) / 100 };
+      return { ...m, color: this.trendColor(m), values, top, y: (value: number) => Math.round((100 - (value / top) * 100) * 100) / 100 };
     });
     const first = series[0];
     return {
@@ -649,6 +653,33 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     const { w, h } = this.plotSize();
     return t.series.map((s) => ({ key: s.key, color: s.color, points: s.ys.map((y, i) => `${Math.round(t.xs[i] * w) / 100},${Math.round(y * h) / 100}`).join(' ') }));
   });
+  // ===== Sleek (Dec 2026): its own line colours, and soft curves with a light fill instead of straight lines =====
+  private readonly sleekColors: Partial<Record<TrendKey, string>> = { adSpend: '#FE974A', impressions: '#50B4FF', atc: '#E0A100', qtySold: '#8B6CF0', sales: '#2BC48A', roas: '#0063FF' };
+  trendColor(metric: { key: TrendKey; color: string }) { return this.ui.sleek() ? this.sleekColors[metric.key] ?? metric.color : metric.color; }
+  readonly smoothLines = computed(() => {
+    const lines = this.trendLines();
+    const { h } = this.plotSize();
+    return lines.map((line) => {
+      const points = line.points.split(' ').map((pair) => pair.split(',').map(Number));
+      const d = this.curve(points);
+      return { key: line.key, color: line.color, d, area: lines.length === 1 && points.length > 1 ? `${d}L${points[points.length - 1][0]} ${h}L${points[0][0]} ${h}Z` : '' };
+    });
+  });
+  /** A curve through every point that never swings past them (the control points stay level with the points at a peak or a dip). */
+  private curve(points: number[][]) {
+    const slope = (i: number) => {
+      if (i === 0 || i === points.length - 1) return 0;
+      const before = (points[i][1] - points[i - 1][1]) / (points[i][0] - points[i - 1][0] || 1);
+      const after = (points[i + 1][1] - points[i][1]) / (points[i + 1][0] - points[i][0] || 1);
+      return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+    };
+    return points.map(([x, y], i) => {
+      if (i === 0) return `M${x} ${y}`;
+      const [px, py] = points[i - 1];
+      const third = (x - px) / 3;
+      return `C${(px + third).toFixed(1)} ${(py + slope(i - 1) * third).toFixed(1)} ${(x - third).toFixed(1)} ${(y - slope(i) * third).toFixed(1)} ${x} ${y}`;
+    }).join('');
+  }
   isTrendOn(key: TrendKey) { return this.trendOn().includes(key); }
   toggleTrend(key: TrendKey) {
     const current = this.trendOn();
@@ -679,6 +710,7 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
   private justResized = false;
 
   constructor() {
+    usePageNote(() => this.lastUpdated());
     effect(() => {
       this.ui.focusedBrand();
       if (this.initialized) void this.load(this.selectedPeriod() || undefined);

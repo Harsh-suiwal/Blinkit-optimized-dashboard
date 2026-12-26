@@ -31,7 +31,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
                 <label class="feeder-option pm-all"><input type="checkbox" [checked]="allShownPicked()" [indeterminate]="someShownPicked() && !allShownPicked()" (change)="toggleAllShown()"><span>{{ query().trim() ? 'All ' + filteredNames().length + ' matching products' : 'All products' }}</span></label>
                 @for (name of filteredNames(); track name) {
                   <div class="pm-row">
-                    <label class="feeder-option"><input type="checkbox" [checked]="isPicked(name)" (change)="togglePick(name)"><span [title]="name">{{ name }}</span></label>
+                    <label class="feeder-option"><input type="checkbox" [checked]="isPicked(name)" (change)="togglePick(name)"><span [title]="name">{{ ui.productName(name) }}</span></label>
                     <button type="button" class="pm-only" title="Show only this product" (click)="pickOnly(name)">Only</button>
                   </div>
                 }
@@ -67,9 +67,9 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
           <section class="cards month-cards" aria-label="Revenue by month">
             @for (m of columns(); track m.monthKey; let i = $index) {
               <div class="card month-card month-card-pick" role="button" tabindex="0" [class.picked]="m.monthKey === cityMonthKey()" [attr.aria-pressed]="m.monthKey === cityMonthKey()" (click)="cityMonth.set(m.monthKey)" (keydown.enter)="cityMonth.set(m.monthKey)">
-                <div class="card-label">{{ m.label }}@if (m.partial) { <span class="badge-partial">Partial month</span> }</div>
+                <div class="card-label">{{ m.label }}@if (m.partial) { <span class="badge-partial">{{ ui.sleek() ? 'Partial' : 'Partial month' }}</span> }</div>
                 <div class="card-value">{{ money(m.revenue, 0) }}</div>
-                <span class="delta" [class.up]="changeUp(i)">{{ changeLabel(i) }}</span>
+                <span class="delta" [class.up]="changeUp(i)" [class.sk-down]="changeDown(i)">{{ changeLabel(i) }}</span>
                 <dl class="month-card-stats">
                   <div><dt>Total units sold</dt><dd>{{ number(m.units) }}</dd></div>
                   <div><dt>{{ ordersLabel() }}</dt><dd>{{ number(m.orderCount) }}</dd></div>
@@ -86,7 +86,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
             <div class="month-bars" role="img" [attr.aria-label]="chartLabel()">
               @for (m of columns(); track m.monthKey) {
                 <div class="month-bar" [class.partial]="m.partial">
-                  <span class="month-bar-value">{{ compactMoney(m.revenue) }}</span>
+                  <span class="month-bar-value">{{ ui.sleek() ? money(m.revenue, 0) : compactMoney(m.revenue) }}</span>
                   <span class="month-bar-track"><span class="month-bar-fill" [style.height.%]="barHeight(m.revenue)"></span></span>
                   <span class="month-bar-label">{{ shortMonth(m.monthKey) }}{{ m.partial ? '*' : '' }}</span>
                 </div>
@@ -94,7 +94,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
             </div>
           </section>
           <section class="table-wrap compare-table">
-            <h3>{{ d.product }} by month</h3>
+            <h3>{{ ui.productName(d.product) }} by month</h3>
             <table id="productMonthsTable">
               <thead><tr><th>Month</th><th>Revenue</th><th>Change</th><th>Total units sold</th><th>{{ ordersLabel() }}</th><th>Avg order value</th><th>Top city</th>@if (profitVisible()) { <th>Profit before ads</th><th>Margin</th><th>Profit per unit</th> }</tr></thead>
               <tbody>
@@ -102,7 +102,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
                   <tr>
                     <td>{{ m.label }}{{ m.partial ? '*' : '' }}</td>
                     <td>{{ money(m.revenue, 0) }}</td>
-                    <td><span class="delta" [class.up]="changeUp(i)">{{ changeLabel(i) }}</span></td>
+                    <td><span class="delta" [class.up]="changeUp(i)" [class.sk-down]="changeDown(i)">{{ changeLabel(i) }}</span></td>
                     <td>{{ number(m.units) }}</td>
                     <td>{{ number(m.orderCount) }}</td>
                     <td>{{ money(m.avgOrderValue, 0) }}</td>
@@ -129,7 +129,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
               </section>
             }
             <section class="table-wrap compare-table">
-              <h3>{{ d.product }} in {{ cm.label }} - revenue by city</h3>
+              <h3>{{ ui.productName(d.product) }} in {{ cm.label }} - revenue by city</h3>
               @if (cm.cityDataMissing) {
                 <p class="muted">{{ cityMissingText }}</p>
               } @else if (!cityRows().length) {
@@ -138,7 +138,7 @@ const CITY_MISSING = "City split not available for this month. Re-upload that mo
                 <p class="muted">Showing all {{ cityRows().length }} cities. Click a month card above to see another month.</p>
                 <table id="productMonthCityTable"><thead><tr><th>Rank</th><th>City</th><th>Revenue</th><th>Share</th><th>Total units sold</th><th>{{ ordersLabel() }}</th><th>Avg order value</th></tr></thead><tbody>
                   @for (row of cityRows(); track row.city; let index = $index) {
-                    <tr [class.row-top]="row.tier === 'top'" [class.row-low]="row.tier === 'low'"><td>{{ index + 1 }}</td><td>{{ row.city }}</td><td>{{ money(row.revenue) }}</td><td>{{ row.sharePct }}%</td><td>{{ number(row.units) }}</td><td>{{ number(row.orderCount) }}</td><td>{{ money(row.avgOrderValue) }}</td></tr>
+                    <tr [class.row-top]="row.tier === 'top'" [class.row-low]="row.tier === 'low'"><td>{{ index + 1 }}</td><td>{{ row.city }}</td><td>{{ money(row.revenue) }}@if (ui.sleek()) { <span class="sk-meter" aria-hidden="true"><i [style.width.%]="(row.revenue / cityTopRevenue()) * 100"></i></span> }</td><td>{{ row.sharePct }}%</td><td>{{ number(row.units) }}</td><td>{{ number(row.orderCount) }}</td><td>{{ money(row.avgOrderValue) }}</td></tr>
                   }
                 </tbody></table>
               }
@@ -226,9 +226,10 @@ export class ProductMonthsComponent {
   readonly pickedLabel = computed(() => {
     const picked = this.picked();
     if (!picked.length) return 'Tick a product';
-    if (picked.length === 1) return picked[0];
+    if (picked.length === 1) return this.ui.productName(picked[0]);
     return picked.length === this.names().length ? `All products (${picked.length})` : `${picked.length} products`;
   });
+  readonly cityTopRevenue = computed(() => Math.max(1, ...this.cityRows().map((row) => row.revenue)));
   readonly pickedTitle = computed(() => this.picked().join('\n'));
   readonly profitVisible = computed(() => this.detail()?.profitVisible === true && !this.ui.presenting());
   readonly allMonths = computed(() => this.detail()?.months ?? []);
@@ -307,7 +308,15 @@ export class ProductMonthsComponent {
   @HostListener('document:keydown.escape')
   closeMenuOnEscape() { this.menuOpen.set(false); }
 
-  changeLabel(index: number) { return changeText(monthChange(this.columns(), index)); }
+  changeLabel(index: number) {
+    const text = changeText(monthChange(this.columns(), index));
+    return this.ui.sleek() ? text.replace(/^Partial month:/, 'Partial:') : text;
+  }
+  /** Sleek shows a drop in red. */
+  changeDown(index: number) {
+    const change = monthChange(this.columns(), index);
+    return change.kind === 'change' && (change.pct ?? 0) < 0;
+  }
   changeUp(index: number) {
     const change = monthChange(this.columns(), index);
     return change.kind === 'change' && (change.pct ?? 0) > 0;

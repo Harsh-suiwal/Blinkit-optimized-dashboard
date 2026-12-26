@@ -3,6 +3,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { UploadKind, UploadsOverview, UploadsUndoItem } from '../core/models';
+import { usePageNote } from '../core/page-note';
 import { UiStateService } from '../core/ui-state.service';
 import { UploadBoxComponent, UploadContext, UploadResult, UploadRun } from '../shared/upload-box.component';
 
@@ -162,6 +163,8 @@ export class UploadsPageComponent implements OnInit, OnDestroy {
     this.openWipe(brand); // the dialog itself is only drawn for admins, and the server checks again
     void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true }); // so a reload does not reopen it
   });
+
+  constructor() { usePageNote(() => 'Centralised Report Management'); }
 
   async ngOnInit() { await this.loadOverview(); }
   ngOnDestroy() { this.wipeParam.unsubscribe(); clearTimeout(this.pendingTimer); }

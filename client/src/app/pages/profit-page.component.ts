@@ -86,13 +86,21 @@ import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
         </section>
 
         <section class="cards">
-          <div class="card"><div class="card-label">Net profit / loss</div><div class="card-value" [class.trend-up]="d.totals.profit > 0" [class.trend-down]="d.totals.profit < 0">{{ signed(d.totals.profit) }}</div></div>
-          <div class="card"><div class="card-label">Profit margin</div><div class="card-value">{{ percent(d.totals.marginPct) }}</div></div>
-          <div class="card"><div class="card-label">Net sales</div><div class="card-value">{{ money(d.totals.net, 0) }}</div></div>
-          <div class="card"><div class="card-label">Gross sales</div><div class="card-value">{{ money(d.totals.gross, 0) }}</div></div>
-          <div class="card"><div class="card-label">Total costs</div><div class="card-value">{{ money(totalCosts(), 0) }}</div></div>
+          <div class="card" [class.sk-trend]="d.totals.profit >= 0" [class.sk-alert]="d.totals.profit < 0"><div class="card-label">Net profit / loss</div><div class="card-value" [class.trend-up]="d.totals.profit > 0" [class.trend-down]="d.totals.profit < 0">{{ signed(d.totals.profit) }}</div></div>
+          <div class="card sk-pct"><div class="card-label">Profit margin</div><div class="card-value">{{ percent(d.totals.marginPct) }}</div></div>
+          <div class="card sk-rupee"><div class="card-label">Net sales</div><div class="card-value">{{ money(d.totals.net, 0) }}</div>@if (ui.sleek()) { <span class="sk-sub">Without GST</span> }</div>
+          <div class="card sk-orders"><div class="card-label">Gross sales</div><div class="card-value">{{ money(d.totals.gross, 0) }}</div>@if (ui.sleek()) { <span class="sk-sub">{{ number(d.totals.units) }} units</span> }</div>
+          <div class="card sk-costs"><div class="card-label">Total costs</div><div class="card-value">{{ money(totalCosts(), 0) }}</div>@if (ui.sleek()) { <span class="sk-sub">{{ includeAds() ? 'With ad spend' : 'Without ad spend' }}</span> }</div>
         </section>
         <p class="muted brand-note">{{ scopeText() }} Margin = profit ÷ net sales that have a COGS. Net sales = sales without GST.</p>
+
+        @if (ui.sleek() && moneySplit().length) {
+          <section class="overview-section sk-split" aria-labelledby="splitTitle">
+            <h2 id="splitTitle" class="section-title">Where the net sales go</h2>
+            <div class="sk-split-bar" aria-hidden="true">@for (part of moneySplit(); track part.name) { @if (part.amount > 0) { <i [style.flex-grow]="part.amount" [style.background]="part.color" [title]="part.name"></i> } }</div>
+            <div class="sk-split-list">@for (part of moneySplit(); track part.name) { <div><span><i [style.background]="part.color"></i>{{ part.name }}</span><b>{{ money(part.amount, 0) }}</b><small>{{ part.share }}%</small></div> }</div>
+          </section>
+        }
 
         @if (d.rows.length) {
           <section class="table-wrap compare-table">
@@ -107,7 +115,7 @@ import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
               <tbody>
                 @for (r of d.rows; track r.key) {
                   <tr [class.row-low]="r.profit < 0">
-                    <td>{{ r.label }}{{ r.partial ? '*' : '' }}{{ r.adMissing && includeAds() ? '†' : '' }}</td>
+                    <td>{{ ui.productName(r.label) }}{{ r.partial ? '*' : '' }}{{ r.adMissing && includeAds() ? '†' : '' }}</td>
                     <td>{{ number(r.units) }}</td>
                     <td>{{ money(r.gross, 0) }}</td>
                     <td>{{ money(r.gst, 0) }}</td>
@@ -153,13 +161,13 @@ import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
         }
 
         @if (d.notes.leftOutProducts.length) {
-          <section class="table-wrap compare-table">
+          <section class="table-wrap compare-table sk-nocogs">
             <h3>Sold, but no COGS yet</h3>
             <p class="muted">These sales are shown above but left out of profit, and they take no share of ads or other expenses. Type their COGS under "Your numbers" below.</p>
             <table>
               <thead><tr><th>Product</th><th>Units</th><th>Gross sales</th></tr></thead>
               <tbody>
-                @for (u of d.notes.leftOutProducts; track u.productName) { <tr><td>{{ u.productName }}</td><td>{{ number(u.units) }}</td><td>{{ money(u.gross, 0) }}</td></tr> }
+                @for (u of d.notes.leftOutProducts; track u.productName) { <tr><td>{{ ui.productName(u.productName) }}</td><td>{{ number(u.units) }}</td><td>{{ money(u.gross, 0) }}</td></tr> }
               </tbody>
             </table>
           </section>
@@ -178,7 +186,7 @@ import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
                 <tbody>
                   @for (p of d.inputs.products; track p.productName) {
                     <tr>
-                      <td>{{ p.productName }}</td>
+                      <td>{{ ui.productName(p.productName) }}</td>
                       <td><input type="number" min="0" step="any" class="styled-select" [value]="p.mrp ?? ''" [attr.aria-label]="'MRP for ' + p.productName" (change)="saveProductField(p, 'mrp', $event)"></td>
                       <td><input type="number" min="0" step="any" class="styled-select" [value]="p.sellingPrice ?? ''" [attr.aria-label]="'Selling price for ' + p.productName" (change)="saveProductField(p, 'sellingPrice', $event)"></td>
                       <td><input type="number" min="0" max="100" step="any" class="styled-select" placeholder="type %" [value]="commissionBox(p)" [attr.title]="p.commissionIsDefault ? 'Not typed yet' : 'Typed commission %'" [attr.aria-label]="'Commission % for ' + p.productName" (change)="saveProductField(p, 'commissionPct', $event)"></td>
@@ -195,7 +203,7 @@ import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
           }
         </section>
 
-        <section class="table-wrap compare-table">
+        <section class="table-wrap compare-table sk-checks">
           <h3>Does it add up?</h3>
           <ul class="muted">
             @for (c of d.checks; track c.id) {
@@ -210,7 +218,7 @@ import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
           </ul>
         </section>
 
-        <section class="table-wrap compare-table">
+        <section class="table-wrap compare-table sk-inputs">
           <h3>Your numbers</h3>
           <p class="muted">These are typed by you (the brand supplies them). Change a box and press Enter or click away: it saves and the table above updates.</p>
           <button type="button" class="secondary-btn" [attr.aria-expanded]="showInputs()" (click)="showInputs.set(!showInputs())">{{ showInputs() ? 'Hide' : 'Show' }} your numbers</button>
@@ -234,7 +242,7 @@ import { UploadBoxComponent, UploadRun } from '../shared/upload-box.component';
               <tbody>
                 @for (p of d.inputs.products; track p.productName) {
                   <tr [class.row-low]="!p.hasCogs">
-                    <td>{{ p.productName }}@if (!p.hasCogs) { <span class="muted"> (needs COGS)</span> }</td>
+                    <td>{{ ui.productName(p.productName) }}@if (!p.hasCogs) { <span class="muted"> (needs COGS)</span> }</td>
                     <td>{{ number(p.units) }}</td>
                     <td>{{ money(p.gross, 0) }}</td>
                     <td><input type="number" min="0" step="any" class="styled-select" placeholder="required" [value]="p.cogs ?? ''" [attr.aria-label]="'COGS per unit for ' + p.productName" (change)="saveProductField(p, 'cogs', $event)"></td>
@@ -305,6 +313,21 @@ export class ProfitPageComponent {
   readonly totalCosts = computed(() => {
     const t = this.data()?.totals;
     return t ? t.cogs + t.fees + t.storage + t.ads + t.other : 0;
+  });
+  /** Sleek: the net sales, split into every cost and what is left. Empty when there are no sales. In a loss there is no "left" part. */
+  readonly moneySplit = computed(() => {
+    const t = this.data()?.totals;
+    if (!t || t.net <= 0) return [];
+    const parts = [
+      { name: 'Product cost (COGS)', amount: t.cogs, color: '#0063FF' },
+      { name: 'Blinkit fees', amount: t.fees, color: '#50B4FF' },
+      { name: 'Storage', amount: t.storage, color: '#8B6CF0' },
+      { name: 'Ad spend', amount: t.ads, color: '#FE974A' },
+      { name: 'Other expenses', amount: t.other, color: '#E0A100' },
+      { name: 'No COGS yet', amount: t.leftOut, color: '#C3C8D1' },
+      { name: t.profit < 0 ? 'Net loss' : 'Net profit', amount: t.profit, color: t.profit < 0 ? '#E8232A' : '#3DD598' },
+    ];
+    return parts.filter((p) => p.amount !== 0 || p.name === 'Ad spend').map((p) => ({ ...p, share: Math.round((p.amount / t.net) * 1000) / 10 }));
   });
 
   constructor() {

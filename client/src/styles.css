@@ -1,2 +1,4 @@
 /* Keep the established dashboard design while components move to Angular. */
 @import '../../public/style.css';
+/* Sleek look (Dec 2026): only what Sleek changes on top of the Pro look. */
+@import '../../public/sleek.css';

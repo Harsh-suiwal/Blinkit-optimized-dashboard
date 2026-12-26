@@ -185,8 +185,8 @@ app.get('/login.js', (req, res) => {
 // The login page deliberately remains a small, static page. The authenticated
 // dashboard is served as the Angular single-page application under /app.
 app.use((req, res, next) => {
-  // Allow style.css through without auth (needed by login page)
-  if (req.path === '/style.css') {
+  // Allow the two style files through without auth (needed by login page)
+  if (req.path === '/style.css' || req.path === '/sleek.css') {
     return express.static(path.join(__dirname, 'public'))(req, res, next);
   }
 

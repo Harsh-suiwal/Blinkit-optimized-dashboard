@@ -5,6 +5,7 @@ import { AuthService } from '../core/auth.service';
 import { brandFor, compareValues, number } from '../core/formatters';
 import { byProductThenWarehouse, stockTotals } from '../core/inventory-totals';
 import { BrandUpload, InventorySummary, ProductRow } from '../core/models';
+import { usePageNote } from '../core/page-note';
 import { UiStateService } from '../core/ui-state.service';
 import { BrandFilterComponent, mergeKnownBrands } from '../shared/brand-filter.component';
 import { BrandNoDataComponent } from '../shared/brand-no-data.component';
@@ -97,9 +98,9 @@ function readHiddenFeeders(): string[] {
       <div class="topbar-left"><div><h1>Stock</h1><span class="muted">{{ lastUpdated() }}</span></div></div>
       <div class="topbar-right">
         @if (canUpload()) { <app-upload-box label="Upload Inventory" accept=".xlsx" [run]="uploadRun" /> }
-        @if (!ui.presenting()) { <button class="secondary-btn" (click)="download('/api/export')">Get Sheet</button> }
-        <button class="secondary-btn full-report-btn" (click)="download('/api/export-all')">📊 Full Report</button>
-        @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">🗑️ Clear Data</button> }
+        @if (!ui.presenting()) { <button class="secondary-btn sk-sheet" (click)="download('/api/export')">Get Sheet</button> }
+        <button class="secondary-btn full-report-btn" (click)="download('/api/export-all')">{{ ui.sleek() ? '' : '📊 ' }}Full Report</button>
+        @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">{{ ui.sleek() ? '' : '🗑️ ' }}Clear Data</button> }
       </div>
     </header>
     }
@@ -148,17 +149,18 @@ function readHiddenFeeders(): string[] {
     </section>
     } @else {
     <section class="cards">
-      <div class="card"><div class="card-label">Units Sold (30 days)</div><div class="card-value">{{ summary().totalUnitsSold30 }}</div></div>
-      <div class="card"><div class="card-label">Total Stock Available</div><div class="card-value">{{ summary().totalStock }}</div></div>
-      <div class="card card-hover-list" [attr.tabindex]="productList().length ? 0 : null">
-        <div class="card-label">Products @if (productList().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ summary().productCount }}</div>
+      <div class="card"><div class="card-label">Units Sold (30 days)</div><div class="card-value">{{ full(summary().totalUnitsSold30) }}</div></div>
+      <div class="card sk-stock"><div class="card-label">Total Stock Available</div><div class="card-value">{{ full(summary().totalStock) }}</div>@if (ui.sleek()) { <span class="sk-sub">{{ qty(incomingUnits()) }} more incoming</span> }</div>
+      <div class="card card-hover-list sk-trend" [attr.tabindex]="productList().length ? 0 : null">
+        <div class="card-label">Products @if (productList().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ full(summary().productCount) }}</div>
+        @if (ui.sleek() && productList().length) { <span class="sk-sub">Hover to see each one</span> }
         @if (productList().length) {
           <div class="card-popover" role="tooltip">
             <div class="card-popover-body">
               <div class="card-popover-title">Each product is counted once, however many feeders stock it.</div>
               @for (product of productList(); track product.productName) {
                 <div class="card-popover-row">
-                  <span class="card-popover-name">{{ product.productName }}</span>
+                  <span class="card-popover-name">{{ ui.productName(product.productName) }}</span>
                   <span class="card-popover-meta">{{ product.feeders }} {{ product.feeders === 1 ? 'feeder' : 'feeders' }}</span>
                 </div>
               }
@@ -166,15 +168,15 @@ function readHiddenFeeders(): string[] {
           </div>
         }
       </div>
-      <div class="card card-hover-list" [attr.tabindex]="urgentProducts().length ? 0 : null">
-        <div class="card-label">Products Needing Urgent Action @if (urgentProducts().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ summary().lowOrOutCount }}</div>
+      <div class="card card-hover-list sk-alert" [attr.tabindex]="urgentProducts().length ? 0 : null">
+        <div class="card-label">Products Needing Urgent Action @if (urgentProducts().length) { <span class="card-info" aria-hidden="true">ⓘ</span> }</div><div class="card-value">{{ full(summary().lowOrOutCount) }}</div>
         @if (urgentProducts().length) {
           <div class="card-popover" role="tooltip">
             <div class="card-popover-body">
               <div class="card-popover-title">Low or out of stock in at least one feeder. Low stock runs out before a reorder can arrive.</div>
               @for (product of urgentProducts(); track product.productName) {
                 <div class="card-popover-row">
-                  <span class="card-popover-name">{{ product.productName }}</span>
+                  <span class="card-popover-name">{{ ui.productName(product.productName) }}</span>
                   <span class="card-popover-tags">@for (tag of product.tags; track tag.key) { <span class="status-pill" [class]="'status-' + tag.key">{{ tag.label }}: {{ tag.count }} {{ tag.count === 1 ? 'feeder' : 'feeders' }}</span> }</span>
                 </div>
               }
@@ -205,6 +207,7 @@ function readHiddenFeeders(): string[] {
     </section>
     @if (statusOptions().length) {
       <section class="controls status-filter" role="group" aria-label="Filter by status">
+        @if (ui.sleek()) { <span class="sk-status-bar" aria-hidden="true">@for (part of wallChips(); track part.key) { <i [class]="'status-' + part.key" [title]="part.count + ' ' + part.label" [style.flex-grow]="part.count"></i> }</span> }
         <button type="button" class="status-chip status-chip-all" [class.active]="!statusFilter()" [attr.aria-pressed]="!statusFilter()" (click)="statusFilter.set('')">All <span class="status-chip-count">{{ searchedRows().length }}</span></button>
         @for (option of statusOptions(); track option.key) {
           @if (option.children; as kids) {
@@ -236,7 +239,7 @@ function readHiddenFeeders(): string[] {
         <th data-col="3" class="th-num g-start" (click)="sortBy('unitsSold7')">7d {{ sortIndicator('unitsSold7') }}<span class="col-resizer" title="Drag to resize. Double-click to fit all columns again." (click)="$event.stopPropagation()" (dblclick)="resetColumns()" (pointerdown)="startResize($event, 3)" (pointermove)="moveResize($event)" (pointerup)="endResize($event)" (pointercancel)="endResize($event)"></span></th><th data-col="4" class="th-num" (click)="sortBy('unitsSold15')">15d {{ sortIndicator('unitsSold15') }}<span class="col-resizer" title="Drag to resize. Double-click to fit all columns again." (click)="$event.stopPropagation()" (dblclick)="resetColumns()" (pointerdown)="startResize($event, 4)" (pointermove)="moveResize($event)" (pointerup)="endResize($event)" (pointercancel)="endResize($event)"></span></th><th data-col="5" class="th-num" (click)="sortBy('unitsSold30')">30d {{ sortIndicator('unitsSold30') }}<span class="col-resizer" title="Drag to resize. Double-click to fit all columns again." (click)="$event.stopPropagation()" (dblclick)="resetColumns()" (pointerdown)="startResize($event, 5)" (pointermove)="moveResize($event)" (pointerup)="endResize($event)" (pointercancel)="endResize($event)"></span></th><th data-col="6" class="th-num" (click)="sortBy('unitsSold45')">45d {{ sortIndicator('unitsSold45') }}<span class="col-resizer" title="Drag to resize. Double-click to fit all columns again." (click)="$event.stopPropagation()" (dblclick)="resetColumns()" (pointerdown)="startResize($event, 6)" (pointermove)="moveResize($event)" (pointerup)="endResize($event)" (pointercancel)="endResize($event)"></span></th><th data-col="7" class="th-num g-end" (click)="sortBy('unitsSold60')">60d {{ sortIndicator('unitsSold60') }}<span class="col-resizer" title="Drag to resize. Double-click to fit all columns again." (click)="$event.stopPropagation()" (dblclick)="resetColumns()" (pointerdown)="startResize($event, 7)" (pointermove)="moveResize($event)" (pointerup)="endResize($event)" (pointercancel)="endResize($event)"></span></th>
       </tr></thead><tbody>
         @for (row of displayedRows(); track rowKey(row)) { <tr>
-          <td [title]="row.productName"><div class="cell-clamp">@if (brandPrefix(row); as prefix) {<span class="brand-name">{{ prefix }}</span>}{{ row.productName.slice(brandPrefix(row).length) }}</div></td><td [title]="row.warehouseName"><div class="cell-one-line">{{ warehouseLabel(row.warehouseName) }}</div></td><td><span [class.qty-out]="row.totalStockAvailable === 0">{{ qty(row.totalStockAvailable) }}</span></td><td class="g-start"><span [class.qty-zero]="row.unitsSold7 === 0">{{ qty(row.unitsSold7) }}</span></td><td><span [class.qty-zero]="row.unitsSold15 === 0">{{ qty(row.unitsSold15) }}</span></td><td><span [class.qty-zero]="row.unitsSold30 === 0">{{ qty(row.unitsSold30) }}</span></td><td><span [class.na]="row.unitsSold45 === null" [class.qty-zero]="row.unitsSold45 === 0">{{ qty(row.unitsSold45) }}</span></td><td class="g-end"><span [class.na]="row.unitsSold60 === null" [class.qty-zero]="row.unitsSold60 === 0">{{ qty(row.unitsSold60) }}</span></td><td><span [class.qty-zero]="row.incomingInventory === 0">{{ qty(row.incomingInventory) }}</span></td>
+          <td [title]="row.productName"><div class="cell-clamp">@if (ui.sleek() && ui.focusedBrand()) { {{ ui.productName(row.productName) }} } @else {@if (brandPrefix(row); as prefix) {<span class="brand-name">{{ prefix }}</span>}{{ row.productName.slice(brandPrefix(row).length) }}}</div></td><td [title]="row.warehouseName"><div class="cell-one-line">{{ warehouseLabel(row.warehouseName) }}</div></td><td><span [class.qty-out]="row.totalStockAvailable === 0">{{ qty(row.totalStockAvailable) }}</span></td><td class="g-start"><span [class.qty-zero]="row.unitsSold7 === 0">{{ qty(row.unitsSold7) }}</span></td><td><span [class.qty-zero]="row.unitsSold15 === 0">{{ qty(row.unitsSold15) }}</span></td><td><span [class.qty-zero]="row.unitsSold30 === 0">{{ qty(row.unitsSold30) }}</span></td><td><span [class.na]="row.unitsSold45 === null" [class.qty-zero]="row.unitsSold45 === 0">{{ qty(row.unitsSold45) }}</span></td><td class="g-end"><span [class.na]="row.unitsSold60 === null" [class.qty-zero]="row.unitsSold60 === 0">{{ qty(row.unitsSold60) }}</span></td><td><span [class.qty-zero]="row.incomingInventory === 0">{{ qty(row.incomingInventory) }}</span></td>
           <td class="status-cell">
             @if (row.stockHealth; as h) {
               <span class="status-pill" [class]="'status-' + h.key" [title]="h.tip">{{ h.label }}</span>
@@ -414,6 +417,9 @@ export class InventoryPageComponent implements OnInit {
     return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
   }
   readonly totals = computed(() => stockTotals(this.displayedRows()));
+  /** Sleek: units on their way, for the line under the stock card; numbers there have Indian commas (2,509). */
+  readonly incomingUnits = computed(() => this.statusRows().reduce((sum, row) => sum + row.incomingInventory, 0));
+  full(value: number) { return this.ui.sleek() ? number(value) : value; }
   readonly query = signal('');
   // Feeders (the report's warehouses) the user has switched off. Saved in this browser, so a new feeder shows by default.
   readonly hiddenFeeders = signal<string[]>(readHiddenFeeders());
@@ -438,6 +444,7 @@ export class InventoryPageComponent implements OnInit {
   private pendingTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
+    usePageNote(() => this.lastUpdated());
     effect(() => {
       this.ui.focusedProduct();
       this.ui.focusedBrand();

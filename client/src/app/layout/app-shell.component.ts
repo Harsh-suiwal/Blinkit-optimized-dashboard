@@ -5,10 +5,11 @@ import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { UiStateService } from '../core/ui-state.service';
 import { BrandNotesComponent } from '../shared/brand-notes.component';
+import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.directive';
 
 @Component({
   selector: 'app-shell',
-  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent],
+  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent, SkMotionDirective, SkNavMarkDirective],
   template: `
     @if (ui.modern() && !ui.presenting()) {
     <!-- Modern look (Dec 2026): a top bar instead of the sidebar. Brand pill, the six brand pages, Present and the user menu (other pages live there). -->
@@ -73,7 +74,7 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
           }
         </div>
       </div>
-      <ul class="sidebar-nav">
+      <ul class="sidebar-nav" skNavMark>
         <li><a routerLink="/overview" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/></svg></span><span class="sidebar-label">Overview</span></a></li>
         <li><a routerLink="/sales-performance" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M4 20h14"/></svg></span><span class="sidebar-label">Sales</span></a></li>
         <li><a routerLink="/inventory" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/><path d="M16 5.25l-8 4.5"/></svg></span><span class="sidebar-label">Stock</span></a></li>
@@ -133,7 +134,32 @@ import { BrandNotesComponent } from '../shared/brand-notes.component';
       </header>
     }
 
-    <main class="main-content" [class.sidebar-collapsed]="ui.collapsed()" [class.presenting]="ui.presenting()" [class.mv-main]="ui.modern()">
+    <main skMotion class="main-content" [class.sidebar-collapsed]="ui.collapsed()" [class.presenting]="ui.presenting()" [class.mv-main]="ui.modern()">
+      @if (ui.sleek()) {
+        <!-- Sleek look (Dec 2026): a teal line sweeps across on every page change, and a slim top bar beside the sidebar. -->
+        @for (k of [navTick()]; track k) { <span class="sk-sweep" aria-hidden="true"></span> }
+        @if (!ui.presenting()) {
+          <header class="sk-top">
+            <span class="sk-crumb">Blinkit <i aria-hidden="true">|</i> {{ ui.pageNote() || ui.focusedBrand() || 'All brands' }}</span>
+            <button type="button" class="sk-top-link" [disabled]="!ui.focusedBrand()" [title]="ui.focusedBrand() ? 'Show ' + ui.focusedBrand() + ' full screen for a meeting' : 'Pick a brand first'" (click)="ui.startPresenting()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4l18 0"/><path d="M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-10"/><path d="M12 16l0 4"/><path d="M9 20l6 0"/><path d="M8 12l3 -3l2 2l3 -3"/></svg>Present</button>
+            <a class="sk-top-link" routerLink="/reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 13l6 0"/><path d="M9 17l6 0"/></svg>Create report</a>
+            <div class="sk-user">
+              <button type="button" class="sk-user-btn" aria-haspopup="menu" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">
+                <span class="sk-user-av" aria-hidden="true">{{ initials() }}</span>
+                <span class="sk-user-name">{{ firstName() }}</span>
+                <svg class="sk-user-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0H10L5 6Z" fill="currentColor"/></svg>
+              </button>
+              @if (menuOpen()) {
+                <div class="sk-user-menu" role="menu" (click)="menuOpen.set(false)">
+                  <span class="sk-user-role">{{ auth.user()?.email }}<br>{{ auth.user()?.roleLabel || auth.user()?.role }}</span>
+                  <a role="menuitem" routerLink="/profile">Profile and look</a>
+                  <button type="button" role="menuitem" (click)="auth.logout()">Log out</button>
+                </div>
+              }
+            </div>
+          </header>
+        }
+      }
       @if (noBrandAssigned()) {
         <section class="overview-empty no-brand">
           <h2>No brand assigned</h2>
@@ -155,7 +181,7 @@ export class AppShellComponent implements OnInit {
   readonly ui = inject(UiStateService);
   readonly brands = signal<string[]>([]);
   readonly leaderActive = signal(false);
-  /** Modern top bar: user menu open, and a counter that replays the loading bar on every page change. */
+  /** Modern and Sleek top bar: user menu open, and a counter that replays the loading bar on every page change. */
   readonly menuOpen = signal(false);
   readonly navTick = signal(0);
   /** First name of the signed-in person (first word of their name, else the part of the email before the @). */
@@ -249,10 +275,10 @@ export class AppShellComponent implements OnInit {
     this.enforceBrand();
   }
 
-  /** Modern user menu: a click anywhere outside it closes it. */
+  /** Modern and Sleek user menu: a click anywhere outside it closes it. */
   @HostListener('document:click', ['$event'])
   closeMenu(event: Event) {
-    if (this.menuOpen() && !(event.target as HTMLElement | null)?.closest('.mv-user')) this.menuOpen.set(false);
+    if (this.menuOpen() && !(event.target as HTMLElement | null)?.closest('.mv-user, .sk-user')) this.menuOpen.set(false);
   }
 
   @HostListener('window:focus')
@@ -283,9 +309,10 @@ export class AppShellComponent implements OnInit {
     this.resizing = false;
   }
 
-  /** Esc leaves presentation mode (not while typing in a field, where Esc clears or closes things). */
+  /** Esc leaves presentation mode (not while typing in a field, where Esc clears or closes things). Sleek: it first closes the user menu. */
   @HostListener('document:keydown.escape', ['$event'])
   leavePresenting(event: Event) {
+    if (this.ui.sleek() && this.menuOpen()) { this.menuOpen.set(false); return; }
     if (!this.ui.presenting()) return;
     const tag = (event.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;

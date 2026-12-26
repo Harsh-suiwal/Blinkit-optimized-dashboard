@@ -3,6 +3,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AdminUser, RoleOption } from '../core/models';
+import { usePageNote } from '../core/page-note';
 
 type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers';
 type RolePermsMap = Record<string, Record<PermKey, boolean>>;
@@ -47,7 +48,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
       @if (message()) { <p class="muted">{{ message() }}</p> }
       @if (error()) { <p class="muted users-error">{{ error() }}</p> }
 
-      <div class="overview-list profile-card">
+      <div class="overview-list profile-card sk-perms">
         <div class="perm-header">
           <div>
             <h3>Role permissions</h3>
@@ -124,7 +125,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
         }
       </div>
 
-      <div class="overview-list profile-card">
+      <div class="overview-list profile-card sk-brands">
         <h3>Brands</h3>
         <p class="muted">Register a brand before any data is uploaded, then grant access to individual users.</p>
         <div class="profile-row">
@@ -138,7 +139,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
         </div>
       </div>
 
-      <div class="overview-list profile-card">
+      <div class="overview-list profile-card sk-add-user">
         <h3>Add user</h3>
         <div class="profile-row"><span class="profile-label">Email</span><input type="email" [(ngModel)]="newUser.email" /></div>
         <div class="profile-row"><span class="profile-label">Name</span><input type="text" [(ngModel)]="newUser.name" /></div>
@@ -167,7 +168,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
         <button type="button" class="secondary-btn" (click)="create()" [disabled]="busy()">Create user</button>
       </div>
 
-      <div class="overview-list profile-card">
+      <div class="overview-list profile-card sk-users">
         <h3>Users</h3>
         @for (u of users(); track u.id) {
           <div class="users-row">
@@ -293,6 +294,10 @@ export class UsersPageComponent implements OnInit {
   passwordDraft = '';
   newBrand = '';
   newRoleLabel = '';
+
+  constructor() {
+    usePageNote(() => "Restricted to administrators. Updates take effect on each user's next action.");
+  }
 
   async ngOnInit() {
     await this.load();

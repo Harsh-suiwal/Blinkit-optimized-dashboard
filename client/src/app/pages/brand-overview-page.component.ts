@@ -6,7 +6,9 @@ import { MvRollComponent } from '../shared/mv-roll.component';
 import { ApiService } from '../core/api.service';
 import { money, number } from '../core/formatters';
 import { BrandOverview, SalesMonth } from '../core/models';
+import { usePageNote } from '../core/page-note';
 import { UiStateService } from '../core/ui-state.service';
+import { SleekOverviewComponent } from './sleek-overview.component';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -20,7 +22,7 @@ interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
  */
 @Component({
   selector: 'app-brand-overview-page',
-  imports: [RouterLink, MvRollComponent, MvBusyDirective],
+  imports: [RouterLink, MvRollComponent, MvBusyDirective, SleekOverviewComponent],
   template: `
     @if (ui.modern()) {
     <!-- ===== Modern v3 Overview (Dec 2026): greeting, revenue card, top cities, ROAS gauge, stock donut, best sellers ===== -->
@@ -205,6 +207,11 @@ interface KpiNote { text: string; tone: '' | 'up' | 'down'; }
         }
       }
     </div>
+    } @else if (ui.sleek() && brand()) {
+    <!-- Sleek look (Dec 2026): same data, its own six cards. -->
+    <app-sleek-overview [brand]="brand()" [data]="data()" [loading]="loading()" [error]="error()" [selectedMonth]="selectedMonth()" [loadedMonth]="loadedMonth()"
+      [latestPeriod]="latestPeriod()" [latestLabel]="latestOptionLabel()" [monthOptions]="monthOptions()" [trendMonths]="trendMonths()"
+      [revenueNote]="revenueNote()" [unitsNote]="unitsNote()" (monthChange)="showMonth($event)" />
     } @else {
     <header class="topbar">
       <div class="topbar-left"><div><h1>{{ brand() || 'Brand overview' }}</h1><span class="muted">{{ brand() ? 'Overview' : 'Choose a brand to begin' }}</span></div></div>
@@ -562,6 +569,10 @@ export class BrandOverviewPageComponent implements OnInit {
         void this.load(brand, '');
       });
     });
+    usePageNote(() => {
+      const date = this.data()?.inventory?.date;
+      return date ? `Stock as of ${this.dateText(date)}` : '';
+    });
   }
 
   async ngOnInit() {
@@ -629,7 +640,10 @@ export class BrandOverviewPageComponent implements OnInit {
   }
 
   selectMonth(event: Event) {
-    const month = (event.target as HTMLSelectElement).value;
+    this.showMonth((event.target as HTMLSelectElement).value);
+  }
+
+  showMonth(month: string) {
     this.selectedMonth.set(month);
     void this.load(this.brand(), month);
   }

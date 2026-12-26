@@ -29,9 +29,9 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
       <section class="strat-bar">
         <select class="strat-select" aria-label="Product" [value]="product()" (change)="product.set($any($event.target).value)">
           <option value="">All Products (Hero)</option>
-          @for (p of d.products; track p) { <option [value]="p">{{ p }}</option> }
+          @for (p of d.products; track p) { <option [value]="p">{{ ui.productName(p) }}</option> }
         </select>
-        <span class="muted strat-last">Hero Product: <b>{{ d.hero || '—' }}</b></span>
+        <span class="muted strat-last">Hero Product: <b>{{ ui.productName(d.hero || '—') }}</b></span>
         <span class="strat-grow"></span>
         @if (d.missing.length) { <button type="button" class="strat-chip" (click)="inputsOpen.set(true)">{{ d.missing.length }} {{ d.missing.length === 1 ? 'Input' : 'Inputs' }} Required</button> }
         @else { <button type="button" class="secondary-btn" (click)="inputsOpen.set(true)">Input Data</button> }
@@ -52,7 +52,7 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
         @for (a of d.actions; track a.area) {
           @if (showAction(a)) {
             <article class="strat-card" [style.cursor]="actionPage(a) ? 'pointer' : null" [attr.role]="actionPage(a) ? 'link' : null" [attr.tabindex]="actionPage(a) ? 0 : null" (click)="goAction(a)" (keydown.enter)="goAction(a)">
-              <h3>{{ a.title }}</h3>
+              <h3>@if (ui.sleek()) { <span class="strat-dot" [class]="'strat-dot strat-' + (a.status || 'n')" aria-hidden="true"></span> }{{ a.title }}</h3>
               <p><b>Reason:</b> {{ a.why }}</p>
               <p><b>Expected Outcome:</b> {{ a.result }}</p>
               @if (actionPage(a)) { <span class="muted">View Details →</span> }
@@ -61,7 +61,7 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
         } @empty { <article class="strat-card"><h3>No Critical Issues</h3><p>All metrics are currently within acceptable ranges.</p></article> }
       </section>
 
-      <h2 class="strat-h">Six-Month Roadmap <span class="muted">· {{ planLine() }}</span></h2>
+      <h2 class="strat-h">Six-Month Roadmap <span class="muted">· {{ planLine() }}</span>@if (ui.sleek()) { <span class="sk-meter" aria-hidden="true"><i [style.width.%]="(currentMonth() / (d.plan.months.length || 1)) * 100"></i></span> }</h2>
       <section class="strat-months">
         @for (m of d.plan.months; track m.id; let i = $index) {
           <article class="strat-month" [class.current]="i === currentMonth()" [class.done]="ticks()['g.' + m.id]" [class.later]="i > currentMonth()">
@@ -74,7 +74,7 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
       </section>
       <p class="muted strat-note">Complete the current milestone before proceeding to the next phase.</p>
 
-      <h2 class="strat-h">Foundation Checklist <span class="muted">· {{ doneCount() }} of {{ totalCount() }} completed</span></h2>
+      <h2 class="strat-h">Foundation Checklist <span class="muted">· {{ doneCount() }} of {{ totalCount() }} completed</span>@if (ui.sleek()) { <span class="sk-meter" aria-hidden="true"><i [style.width.%]="(doneCount() / (totalCount() || 1)) * 100"></i></span> }</h2>
       <section class="strat-acc">
         @for (p of d.plan.pillars; track p.id) {
           <div class="strat-row" [id]="'strat-' + p.id">
@@ -198,7 +198,7 @@ const PILL_PILLAR: Record<string, string> = { stock: 'p3', listing: 'p2', hero: 
 export class StrategyPageComponent {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
-  private readonly ui = inject(UiStateService);
+  readonly ui = inject(UiStateService);
   readonly auth = inject(AuthService);
   protected readonly String = String;
 

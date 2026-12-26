@@ -9,9 +9,9 @@ const BRAND_FILTER_KEY = 'blinkitBrandFilter';
 const FEEDER_FILTER_KEY = 'blinkitFeederFilter';
 const LOOK_KEY = 'blinkitLook';
 
-export type Look = 'pro' | 'glass' | 'modern';
+export type Look = 'pro' | 'glass' | 'modern' | 'sleek';
 function readLook(saved: string): Look {
-  return saved === 'glass' || saved === 'modern' ? saved : 'pro';
+  return saved === 'glass' || saved === 'modern' || saved === 'sleek' ? saved : 'pro';
 }
 
 @Injectable({ providedIn: 'root' })
@@ -19,13 +19,21 @@ export class UiStateService {
   private readonly document = inject(DOCUMENT);
   readonly theme = signal(this.read(THEME_KEY) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   /**
-   * 'pro' (flat, the default), 'glass' (the original design) or 'modern' (Dec 2026, light only, top bar instead of the sidebar).
-   * Sets <html data-look>; Modern is the Pro look underneath plus data-skin="modern" (see the Modern v3 block at the end of style.css).
+   * 'pro' (flat, the default), 'glass' (the original design), 'modern' (Dec 2026, light only, top bar instead of the sidebar)
+   * or 'sleek' (Dec 2026, white cards and one teal accent, keeps the sidebar, light and dark).
+   * Sets <html data-look>; Modern is the Pro look underneath plus data-skin="modern" (see the Modern v3 block at the end of
+   * style.css), Sleek is the Pro look underneath plus data-skin="sleek" (public/sleek.css).
    */
   readonly look = signal<Look>(readLook(this.read(LOOK_KEY)));
   /** True in the Modern look: pages show their Modern layout and the shell shows the top bar. */
   readonly modern = computed(() => this.look() === 'modern');
-  readonly sidebarWidth = signal(Number(this.read(SIDEBAR_WIDTH_KEY)) || 220);
+  /** True in the Sleek look: the shell adds its top bar and the pages show their Sleek extras. */
+  readonly sleek = computed(() => this.look() === 'sleek');
+  /** Sleek top bar: what the open page says about its data, e.g. "Stock as of 12 Nov 2026" (see core/page-note.ts). */
+  readonly pageNote = signal('');
+  /** The width dragged by the user (0 = never dragged). Sleek starts a little wider than the other looks. */
+  private readonly savedSidebarWidth = signal(Number(this.read(SIDEBAR_WIDTH_KEY)) || 0);
+  readonly sidebarWidth = computed(() => this.savedSidebarWidth() || (this.sleek() ? 236 : 220));
   readonly collapsed = signal(this.read(SIDEBAR_COLLAPSED_KEY) === '1');
   readonly focusedProduct = signal(this.read(PRODUCT_FOCUS_KEY));
   readonly focusedBrand = signal(this.read(BRAND_FILTER_KEY));
@@ -63,11 +71,12 @@ export class UiStateService {
     localStorage.setItem(LOOK_KEY, look);
     this.applyLook(look);
     this.applyTheme(this.theme());
+    this.applySidebarWidth(this.sidebarWidth());
   }
 
   setSidebarWidth(width: number) {
     const next = Math.max(160, Math.min(400, width));
-    this.sidebarWidth.set(next);
+    this.savedSidebarWidth.set(next);
     localStorage.setItem(SIDEBAR_WIDTH_KEY, String(next));
     this.applySidebarWidth(next);
   }
@@ -91,6 +100,13 @@ export class UiStateService {
   setFeeder(feeder: string) {
     this.focusedFeeder.set(feeder);
     this.write(FEEDER_FILTER_KEY, feeder);
+  }
+
+  /** Sleek look with a brand picked: "Oicia Spoon Set" reads "Spoon Set", because the sidebar already names the brand. The other looks keep the full name. */
+  productName(name: string): string {
+    const brand = this.sleek() ? this.focusedBrand().trim().toLowerCase() : '';
+    if (!brand || !name.toLowerCase().startsWith(`${brand} `)) return name;
+    return name.slice(brand.length).trim() || name;
   }
 
   refreshLookups() {
@@ -133,12 +149,12 @@ export class UiStateService {
 
   private applyLook(look: Look) {
     const root = this.document.documentElement;
-    root.setAttribute('data-look', look === 'modern' ? 'pro' : look);
-    if (look === 'modern') root.setAttribute('data-skin', 'modern');
+    root.setAttribute('data-look', look === 'glass' ? 'glass' : 'pro');
+    if (look === 'modern' || look === 'sleek') root.setAttribute('data-skin', look);
     else root.removeAttribute('data-skin');
   }
 
-  /** Modern is light only: the saved light / dark choice is kept for Pro and Glass. */
+  /** Modern is light only: the saved light / dark choice is kept for the other looks. */
   private applyTheme(theme: string) {
     this.document.documentElement.setAttribute('data-theme', this.look() === 'modern' ? 'light' : theme);
   }

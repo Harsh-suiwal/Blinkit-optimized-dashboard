@@ -1,5 +1,5 @@
-﻿// Same look as the dashboard (Profile > Appearance): Pro unless Glass or Modern was chosen.
-(function (r, l) { r.setAttribute('data-look', l === 'glass' ? 'glass' : 'pro'); if (l === 'modern') r.setAttribute('data-skin', 'modern'); })(document.documentElement, localStorage.getItem('blinkitLook'));
+﻿// Same look as the dashboard (Profile > Appearance): Pro unless Glass, Modern or Sleek was chosen.
+(function (r, l) { r.setAttribute('data-look', l === 'glass' ? 'glass' : 'pro'); if (l === 'modern' || l === 'sleek') r.setAttribute('data-skin', l); })(document.documentElement, localStorage.getItem('blinkitLook'));
 
 const form = document.getElementById('loginForm');
 const errorEl = document.getElementById('loginError');

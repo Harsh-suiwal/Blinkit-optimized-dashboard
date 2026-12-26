@@ -98,7 +98,7 @@ const METRICS: { key: Metric; label: string }[] = [
       <section class="controls month-controls">
         <div class="month-chips" role="group" aria-label="Months to compare">
           @for (m of months(); track m.monthKey) {
-            <button type="button" class="month-chip" [class.active]="isSelected(m.monthKey)" [attr.aria-pressed]="isSelected(m.monthKey)" (click)="toggleMonth(m.monthKey)">{{ shortMonth(m.monthKey) }}</button>
+            <button type="button" class="month-chip" [class.active]="isSelected(m.monthKey)" [attr.aria-pressed]="isSelected(m.monthKey)" (click)="toggleMonth(m.monthKey)">{{ shortMonth(m.monthKey) }}{{ ui.sleek() && m.partial ? '*' : '' }}</button>
           }
         </div>
         <div class="sheet-tabs" role="tablist" aria-label="Measure">
@@ -114,7 +114,7 @@ const METRICS: { key: Metric; label: string }[] = [
       <section class="cards month-cards">
         @for (m of columns(); track m.monthKey; let i = $index) {
           <div class="card month-card">
-            <div class="card-label">{{ m.label }}</div>
+            <div class="card-label">{{ m.label }}@if (ui.sleek() && m.partial) { <span class="badge-partial">Partial</span> }</div>
             <div class="card-value">{{ format(m[metric()]) }}</div>
             @if (i > 0) {
               <span class="delta" [class.up]="(monthChange(i) ?? 0) > 0" [class.down]="(monthChange(i) ?? 0) < 0">{{ changeText(monthChange(i), false) }} vs {{ shortMonth(columns()[i - 1].monthKey) }}</span>
@@ -122,10 +122,10 @@ const METRICS: { key: Metric; label: string }[] = [
               <span class="delta">Starting month</span>
             }
             <dl class="month-card-stats">
-              <div><dt>Revenue</dt><dd>{{ money(m.revenue, 0) }}</dd></div>
-              <div><dt>Unique orders</dt><dd>{{ number(m.orderCount) }}</dd></div>
-              <div><dt>Total units sold</dt><dd>{{ number(m.units) }}</dd></div>
-              <div><dt>Avg order</dt><dd>{{ money(m.avgOrderValue, 0) }}</dd></div>
+              <div [class.sk-picked]="metric() === 'revenue'"><dt>Revenue</dt><dd>{{ money(m.revenue, 0) }}</dd></div>
+              <div [class.sk-picked]="metric() === 'orderCount'"><dt>Unique orders</dt><dd>{{ number(m.orderCount) }}</dd></div>
+              <div [class.sk-picked]="metric() === 'units'"><dt>Total units sold</dt><dd>{{ number(m.units) }}</dd></div>
+              <div [class.sk-picked]="metric() === 'avgOrderValue'"><dt>Avg order</dt><dd>{{ money(m.avgOrderValue, 0) }}</dd></div>
             </dl>
             <p class="muted month-card-range">{{ rangeText(m) }}</p>
           </div>
@@ -156,7 +156,7 @@ const METRICS: { key: Metric; label: string }[] = [
           <table>
             <thead><tr>
               <th (click)="sortCities('name')">City {{ indicator(citySort(), 'name') }}</th>
-              @for (m of columns(); track m.monthKey) { <th (click)="sortCities(m.monthKey)">{{ shortMonth(m.monthKey) }} {{ indicator(citySort(), m.monthKey) }}</th> }
+              @for (m of columns(); track m.monthKey) { <th (click)="sortCities(m.monthKey)">{{ shortMonth(m.monthKey) }}{{ ui.sleek() && m.partial ? '*' : '' }} {{ indicator(citySort(), m.monthKey) }}</th> }
               @if (columns().length > 1) { <th (click)="sortCities('change')">Change {{ indicator(citySort(), 'change') }}</th> }
             </tr></thead>
             <tbody>
@@ -177,13 +177,13 @@ const METRICS: { key: Metric; label: string }[] = [
           <table>
             <thead><tr>
               <th (click)="sortProducts('name')">Product {{ indicator(productSort(), 'name') }}</th>
-              @for (m of columns(); track m.monthKey) { <th (click)="sortProducts(m.monthKey)">{{ shortMonth(m.monthKey) }} {{ indicator(productSort(), m.monthKey) }}</th> }
+              @for (m of columns(); track m.monthKey) { <th (click)="sortProducts(m.monthKey)">{{ shortMonth(m.monthKey) }}{{ ui.sleek() && m.partial ? '*' : '' }} {{ indicator(productSort(), m.monthKey) }}</th> }
               @if (columns().length > 1) { <th (click)="sortProducts('change')">Change {{ indicator(productSort(), 'change') }}</th> }
             </tr></thead>
             <tbody>
               @for (row of productRows(); track row.key) {
                 <tr>
-                  <td>{{ row.name }}@if (row.sub) { <span class="muted"> ({{ row.sub }})</span> }</td>
+                  <td>{{ ui.productName(row.name) }}@if (row.sub) { <span class="muted"> ({{ row.sub }})</span> }</td>
                   @for (m of columns(); track m.monthKey) { <td [style.background-image]="ui.modern() ? heat(row.values[m.monthKey], productMax()) : null">{{ format(row.values[m.monthKey]) }}</td> }
                   @if (columns().length > 1) { <td><span class="delta" [class.up]="row.isNew || (row.change ?? 0) > 0" [class.down]="(row.change ?? 0) < 0">{{ row.isNew ? 'New' : changeText(row.change, true) }}</span></td> }
                 </tr>
