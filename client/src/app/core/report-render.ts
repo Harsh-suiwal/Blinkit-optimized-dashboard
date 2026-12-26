@@ -1,4 +1,4 @@
-import { BrandReport, ReportAdsMonth, ReportKeyword, ReportKeywordGroup } from './models';
+import { BrandReport, ReportAdsMonth, ReportKeyword, ReportKeywordGroup, ReportListingRow } from './models';
 
 /** Optional facts the app cannot know. Every one can be left empty: its slide or tile then simply does not appear. */
 export interface ReportInputs {
@@ -91,9 +91,11 @@ function scaleFor(value: number, maxSteps = 5): { max: number; n: number } {
 // ---------------------------------------------------------------------------------------------
 interface Bar { label: string; value: number; color: string; text?: string; hatched?: boolean; }
 
-function vBars(items: Bar[], width: number, height: number, fmt: (n: number) => string, yMax?: number, steps = 5): string {
+/** Vertical bars. `atLeast`: the axis runs from 0 to this value (in `steps` steps) while every bar fits, and grows when a bar is higher. */
+function vBars(items: Bar[], width: number, height: number, fmt: (n: number) => string, atLeast?: number, steps = 5): string {
   const padL = 62; const padR = 12; const padT = 28; const padB = 38;
-  const sc = yMax !== undefined ? { max: yMax, n: steps } : scaleFor(Math.max(...items.map((i) => i.value), 0));
+  const highest = Math.max(...items.map((i) => i.value), 0);
+  const sc = atLeast !== undefined && highest <= atLeast ? { max: atLeast, n: steps } : scaleFor(highest);
   const max = sc.max;
   const plotW = width - padL - padR; const plotH = height - padT - padB;
   const slot = plotW / Math.max(items.length, 1);
@@ -212,11 +214,12 @@ const panel = (title: string, inner: string, tone: '' | 'warm' | 'pink' | 'soft'
   `<div class="rp ${tone}">${title ? `<div class="rp-t">${esc(title)}</div>` : ''}${inner}</div>`;
 const pill = (text: string, tone: 'amber' | 'teal' | 'red' = 'amber'): string => `<div class="rpill ${tone}">${esc(text)}</div>`;
 
-function table(headers: string[], rows: string[][], opts: { numFrom?: number; totalRow?: boolean; widths?: string; rowClass?: (i: number) => string } = {}): string {
+/** `oneLine`: long names end in "…" instead of wrapping. `dense`: smaller text, with this many pixels above and below it in each row. */
+function table(headers: string[], rows: string[][], opts: { numFrom?: number; totalRow?: boolean; widths?: string; rowClass?: (i: number) => string; oneLine?: boolean; dense?: number } = {}): string {
   const numFrom = opts.numFrom ?? 1;
   const head = headers.map((h, i) => `<th class="${i >= numFrom ? 'n' : ''}">${esc(h)}</th>`).join('');
   const body = rows.map((r, ri) => `<tr class="${opts.totalRow && ri === rows.length - 1 ? 'tot' : ''} ${opts.rowClass ? opts.rowClass(ri) : ''}">${r.map((c, i) => `<td class="${i >= numFrom ? 'n' : ''}">${c}</td>`).join('')}</tr>`).join('');
-  return `<table class="rtb">${opts.widths ? `<colgroup>${opts.widths.split(',').map((w) => `<col style="width:${w}">`).join('')}</colgroup>` : ''}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<table class="rtb${opts.oneLine ? ' ol' : ''}${opts.dense ? ' dn' : ''}"${opts.dense ? ` style="--rp:${opts.dense}px"` : ''}>${opts.widths ? `<colgroup>${opts.widths.split(',').map((w) => `<col style="width:${w}">`).join('')}</colgroup>` : ''}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 const change = (v: number | null, goodWhenUp = true, digits = 1): string => {
@@ -382,7 +385,7 @@ function productsSlide(c: Ctx): SlideFn {
     const up = s.rows.filter((r) => (r.rateChangePct ?? 0) > 0).length; const down = s.rows.filter((r) => (r.rateChangePct ?? 0) < 0).length;
     return frame(c, n, 'PRODUCT-WISE SALES PERFORMANCE',
       p ? `${up} product${up === 1 ? ' is' : 's are'} accelerating on a daily basis${down ? ` while ${down} ${down === 1 ? 'is' : 'are'} slowing` : ''}` : `${s.productCount} products and their share of units`,
-      `<div class="rs-body two prod"><div>${table(heads, body, { totalRow: true, widths: p ? '25%,7%,7%,7%,9%,9%,13%,8%,15%' : '40%,10%,10%,10%,15%,15%' })}${why}</div>`
+      `<div class="rs-body two prod"><div>${table(heads, body, { totalRow: true, oneLine: true, dense: 7, widths: p ? '30%,7%,7%,7%,9%,9%,12%,8%,11%' : '40%,10%,10%,10%,15%,15%' })}${why}</div>`
       + `<div><div class="rs-sub">Units per day by product</div>${hGroups(groups, 400, 400, (v) => num(v, 1), [{ label: `${monthWord(l.label)}${l.partial ? ` ${rangeText(l.from, l.to)}` : ''}`, color: BLUE }, ...(p ? [{ label: monthWord(p.label), color: '#6E7B8F' }] : [])], 120)}${takeaway(c.d.insights.products ?? '')}</div></div>`,
       'Source: monthly product sales. Rate change = latest units per day ÷ previous units per day − 1.');
   };
@@ -552,7 +555,7 @@ function keywordsSlide(c: Ctx): SlideFn {
       const items = listed(g.items);
       const rows = items.map((x) => [keywordCell(x), inr(x.spend), num(x.units), `<span class="${roasClass}">${roasText(x.roas)}</span>`]);
       return `<div><div class="rs-sub">${esc(heading)}${g.count > items.length ? ` (top ${items.length} of ${g.count} by spend)` : ''}</div>`
-        + `${items.length ? table(['Keyword', 'Spend', 'Units', 'ROAS'], rows, { numFrom: 1, widths: '46%,18%,14%,22%' }) : panel('', '<p class="rp-p">No keyword in this group yet.</p>')}`
+        + `${items.length ? table(['Keyword', 'Spend', 'Units', 'ROAS'], rows, { numFrom: 1, oneLine: true, widths: '46%,18%,14%,22%' }) : panel('', '<p class="rp-p">No keyword in this group yet.</p>')}`
         + `${items.length ? panel('', `<p class="rp-p"><b>Next step:</b> ${esc(next)}</p>`, tone) : ''}</div>`;
     };
     return frame(c, n, 'KEYWORD SCORECARD: GOOD AND BAD KEYWORDS', `${goodPart}; ${badPart}`,
@@ -574,10 +577,10 @@ function keywordsTweakSlide(c: Ctx): SlideFn {
     return frame(c, n, 'KEYWORDS TO TWEAK, AND KEYWORDS STILL TOO EARLY TO JUDGE',
       `${tweak.count ? `${countOf(tweak.count, 'keyword sits', 'keywords sit')} between ${stop} and ${target}` : `No keyword sits between ${stop} and ${target}`}; ${early.count ? `${early.count} ${early.count === 1 ? 'has' : 'have'} not yet spent ${minSpend}` : `all have spent at least ${minSpend}`}`,
       `<div class="rs-body two"><div><div class="rs-sub">Needs a tweak${esc(more(tweak, tweakItems.length))}</div>`
-      + `${tweakItems.length ? table(['Keyword', 'Spend', 'Units', 'ROAS', 'To target'], tweakRows, { numFrom: 1, widths: '40%,14%,10%,14%,22%' }) : panel('', '<p class="rp-p">No keyword in this group.</p>')}`
+      + `${tweakItems.length ? table(['Keyword', 'Spend', 'Units', 'ROAS', 'To target'], tweakRows, { numFrom: 1, oneLine: true, widths: '40%,14%,10%,14%,22%' }) : panel('', '<p class="rp-p">No keyword in this group.</p>')}`
       + `${panel('', `<p class="rp-p"><b>Next step:</b> lower the bid a little, then check match type and position. Re-read after about a week of data.</p>`)}</div>`
       + `<div><div class="rs-sub">Too early to judge${esc(more(early, earlyItems.length))}</div>`
-      + `${earlyItems.length ? table(['Keyword', 'Spend', 'Units'], earlyRows, { numFrom: 1, widths: '56%,22%,22%' }) : panel('', '<p class="rp-p">No keyword in this group.</p>')}`
+      + `${earlyItems.length ? table(['Keyword', 'Spend', 'Units'], earlyRows, { numFrom: 1, oneLine: true, widths: '56%,22%,22%' }) : panel('', '<p class="rp-p">No keyword in this group.</p>')}`
       + `${panel('', `<p class="rp-p"><b>Guardrails:</b> ROAS is attributed revenue ÷ spend, before product costs, and ${esc(target)} is a benchmark, not this brand's break-even. Clicks are not in the data, so a ${esc(minSpend)} minimum spend stands in for sample size. One or two sales is a signal, not proof.</p>`, 'pink')}</div></div>`,
       `Source: daily campaign rows with a keyword (${countOf(k.total, 'keyword', 'keywords')}, ${inr(k.spend)} spend, all selected months).`);
   };
@@ -587,32 +590,60 @@ function economicsSlide(c: Ctx): SlideFn {
   return (n) => {
     const a = c.d.ads!; const months = a.months.slice(-2); const margins = [20, 30, 40, 50, 60];
     const actualProfit = c.s.includeProfit && c.d.profit && c.d.profit.breakEvenRoas !== null ? c.d.profit : null;
+    // What the months are judged against: the brand's own break-even when the cost sheet is in the report, else the 60% margin scenario.
+    const goal = actualProfit ? actualProfit.breakEvenRoas! : 100 / 60;
     const groups: Group[] = [
       ...margins.map((m) => ({ label: `Break-even @ ${m}% margin`, values: [{ value: 100 / m, color: SLATE, text: `${(100 / m).toFixed(2)}x` }] })),
       ...(actualProfit ? [{ label: 'Break-even from cost sheet', values: [{ value: actualProfit.breakEvenRoas!, color: AMBER, text: `${actualProfit.breakEvenRoas!.toFixed(2)}x` }] }] : []),
-      ...months.map((m) => ({ label: `${monthWord(m.label).slice(0, 3)} actual`, values: [{ value: m.roas ?? 0, color: RED, text: roasText(m.roas) }] })),
+      ...months.map((m) => ({ label: `${monthWord(m.label).slice(0, 3)} actual`, values: [{ value: m.roas ?? 0, color: (m.roas ?? 0) >= goal ? GREEN : RED, text: roasText(m.roas) }] })),
     ];
-    const rows = margins.map((m) => [`${m}%`, `<b>${(100 / m).toFixed(2)}x</b>`, ...months.map((x) => `<span class="bd">${x.roas ? (100 / m / x.roas).toFixed(1) : 'n/a'}x</span>`)]);
-    const best = c.d.ads!.latest!;
+    const rows = margins.map((m) => [`${m}%`, `<b>${(100 / m).toFixed(2)}x</b>`, ...months.map((x) => (!x.roas ? '<span class="mu">n/a</span>' : x.roas >= 100 / m ? '<span class="gd">reached</span>' : `<span class="bd">${(100 / m / x.roas).toFixed(2)}x</span>`))]);
+    const best = c.d.ads!.latest!; const month = monthWord(best.label);
+    const against = actualProfit ? `the cost sheet's break-even of ${roasText(goal)}` : `the ${roasText(goal)} break-even of a hypothetical 60% margin`;
+    const verdict = !best.roas ? `${month} has no attributed revenue from ads, so its ROAS cannot be compared with a break-even.`
+      : best.roas >= goal ? `${month}'s ${roasText(best.roas)} is above ${against}. Ads pay for themselves at margins of about ${Math.ceil(100 / best.roas)}% or more.`
+        : `${month}'s ${roasText(best.roas)} is below ${against}. ROAS would have to be about ${(goal / best.roas).toFixed(2)} times as high to break even.`;
     return frame(c, n, 'ADVERTISING UNIT ECONOMICS AND BREAK-EVEN ROAS', `ROAS below 1.0x cannot cover ad spend even before product costs; break-even needs ${(100 / 60).toFixed(1)}x–${(100 / 20).toFixed(1)}x at illustrative margins`,
-      `<div class="rs-body two"><div><div class="rs-sub">Actual ROAS vs ${actualProfit ? 'break-even ROAS' : 'hypothetical break-even ROAS'}</div>${hGroups(groups, 640, 340, (v) => `${v.toFixed(0)}x`, [], 220)}${takeaway(`At a hypothetical 60% margin, ${monthWord(best.label)}'s ${roasText(best.roas)} is still about ${best.roas ? (100 / 60 / best.roas).toFixed(0) : 'n/a'}x short of break-even.`)}${panel('', `<p class="rp-p"><b>ROAS = attributed revenue ÷ ad spend.</b> Below 1.0x means attributed revenue is under spend. It is not net profit or loss.</p>`)}</div>`
-      + `<div>${pill(actualProfit ? 'SCENARIOS ARE HYPOTHETICAL; THE COST-SHEET LINE IS ACTUAL' : 'HYPOTHETICAL: NOT THE BRAND’S ACTUAL MARGINS')}${table(['Contribution margin before ads', 'Break-even ROAS', ...months.map((m) => `x ${monthWord(m.label).slice(0, 3)} ROAS`)], rows, { widths: '34%,22%,22%,22%' })}<div class="rs-note">Break-even ROAS ≈ 1 ÷ contribution margin before ads. “x ROAS” shows how many times ROAS would need to multiply to break even.</div>`
+      `<div class="rs-body two"><div><div class="rs-sub">Actual ROAS vs ${actualProfit ? 'break-even ROAS' : 'hypothetical break-even ROAS'}</div>${hGroups(groups, 640, 320, (v) => `${v.toFixed(0)}x`, [], 220)}${takeaway(verdict)}${panel('', `<p class="rp-p"><b>ROAS = attributed revenue ÷ ad spend.</b> Below 1.0x means attributed revenue is under spend. It is not net profit or loss.</p>`)}</div>`
+      + `<div>${pill(actualProfit ? 'SCENARIOS ARE HYPOTHETICAL; THE COST-SHEET LINE IS ACTUAL' : 'HYPOTHETICAL: NOT THE BRAND’S ACTUAL MARGINS')}${table(['Contribution margin before ads', 'Break-even ROAS', ...months.map((m) => `x ${monthWord(m.label).slice(0, 3)} ROAS`)], rows, { widths: '34%,22%,22%,22%' })}<div class="rs-note">Break-even ROAS ≈ 1 ÷ contribution margin before ads. “x ROAS” shows how many times ROAS would need to multiply to break even; “reached” = already there.</div>`
       + `${actualProfit ? panel('From the cost sheet', `<p class="rp-p">Contribution margin before ads: <b>${actualProfit.contributionMarginPct}%</b>, so break-even ROAS is about <b>${actualProfit.breakEvenRoas!.toFixed(2)}x</b> (net sales basis).</p>`, 'warm') : panel('Needed to set the real target (by product)', `<ul class="rul two-col"><li>Net realisation per unit (after discounts, tax)</li><li>Product cost (COGS)</li><li>Blinkit commission and fees</li><li>Logistics, returns and other variable costs</li><li>Repeat-purchase and halo value</li><li>Incremental vs organic sales share</li></ul>`)}</div></div>`,
       'Source: ROAS from daily campaign rows. Margin scenarios are illustrative only.');
   };
 }
 
+const LISTING_FIRST = 13; // products beside the fee chart
+const LISTING_MORE = 16; // products on each page after that
+
+/** The listing table, with the rows spread over `room` pixels: airy for a few products, tight for a full page. */
+function listingTable(rows: ReportListingRow[], room: number, nameMax: number): string {
+  const pct = (v: number | null): string => (v === null ? '<span class="mu">n/a</span>' : `${v.toFixed(1)}%`);
+  const body = rows.map((r) => [
+    `<b>${esc(short(r.name, nameMax))}</b>`, r.mrp === null ? '<span class="mu">n/a</span>' : inr(r.mrp), inr(r.sellingPrice),
+    r.discountPct === null ? '<span class="mu">n/a</span>' : `${r.discountPct.toFixed(1)}%`,
+    r.commissionPct === null ? '<span class="mu">not entered</span>' : `${r.commissionPct}%`,
+    pct(r.feesPct),
+    r.leftValue === null ? '<span class="mu">n/a</span>' : inr(r.leftValue, 2),
+  ]);
+  const dense = Math.max(4, Math.min(9, Math.floor((room / rows.length - 19) / 2)));
+  return table(['Product', 'MRP', 'Selling price', 'Discount', 'Commission', 'Fees % of price', 'Left after fees'], body, { oneLine: true, dense, widths: '39%,9%,9%,10%,12%,10%,11%' });
+}
+
+/** The catalogue: one page for up to 13 products, further pages for the rest. */
+function listingSlides(c: Ctx): SlideFn[] {
+  const rows = c.d.listing!.rows; const pages = [listingSlide(c)];
+  for (let from = LISTING_FIRST; from < rows.length; from += LISTING_MORE) {
+    const part = rows.slice(from, from + LISTING_MORE);
+    const shown = part.length === 1 ? `product ${from + 1}` : `products ${from + 1} to ${from + part.length}`;
+    pages.push((n) => frame(c, n, 'CATALOGUE AND FEE STRUCTURE (CONTINUED)', `Prices and fees, continued: ${shown} of ${rows.length}`,
+      `<div class="rs-body">${listingTable(part, 460, 80)}</div>`,
+      'Source: MRP, selling price and commission typed in the Listing table (Profit tab); fulfilment and inward from the Profit defaults.'));
+  }
+  return pages;
+}
+
 function listingSlide(c: Ctx): SlideFn {
   return (n) => {
-    const l = c.d.listing!; const rows = l.rows;
-    const pct = (v: number | null): string => (v === null ? '<span class="mu">n/a</span>' : `${v.toFixed(1)}%`);
-    const body = rows.map((r) => [
-      `<b>${esc(short(r.name, 44))}</b>`, r.mrp === null ? '<span class="mu">n/a</span>' : inr(r.mrp), inr(r.sellingPrice),
-      r.discountPct === null ? '<span class="mu">n/a</span>' : `${r.discountPct.toFixed(1)}%`,
-      r.commissionPct === null ? '<span class="mu">not entered</span>' : `${r.commissionPct}%`,
-      pct(r.feesPct),
-      r.leftValue === null ? '<span class="mu">n/a</span>' : inr(r.leftValue, 2),
-    ]);
+    const l = c.d.listing!; const rows = l.rows; const first = rows.slice(0, LISTING_FIRST);
     // Where one unit's selling price goes, as % of the price: GST, commission, fulfilment + inward, and what is left (before product cost).
     const priced = rows.filter((r) => r.feesValue !== null && r.commissionValue !== null && r.gstValue !== null && r.leftValue !== null).slice(0, 4);
     const cols = priced.map((r) => {
@@ -637,8 +668,8 @@ function listingSlide(c: Ctx): SlideFn {
       l.missingCommission > 0 ? `${l.missingCommission} listed product${l.missingCommission === 1 ? ' has' : 's have'} no commission % entered, so fees are not shown for ${l.missingCommission === 1 ? 'it' : 'them'}.` : '',
     ].filter(Boolean).join(' ');
     return frame(c, n, 'CATALOGUE AND FEE STRUCTURE', lead,
-      `<div class="rs-body two prod"><div>${table(['Product', 'MRP', 'Selling price', 'Discount', 'Commission', 'Fees % of price', 'Left after fees'], body, { widths: '31%,11%,12%,11%,12%,11%,12%' })}`
-      + `<div class="rs-note">Fees = commission + fulfilment ${inr(l.settings.fulfilment)} + inward ${inr(l.settings.inward)}. Left after fees = selling price − GST − fees, still before product cost, ads and other expenses. Storage is not included.${notes ? ` ${esc(notes)}` : ''}</div>`
+      `<div class="rs-body two prod"><div>${listingTable(first, 360, 44)}`
+      + `<div class="rs-note">Fees = commission + fulfilment ${inr(l.settings.fulfilment)} + inward ${inr(l.settings.inward)}. Left after fees = selling price − GST − fees, still before product cost, ads and other expenses. Storage is not included.${notes ? ` ${esc(notes)}` : ''}${rows.length > first.length ? ` ${rows.length - first.length} more listed ${rows.length - first.length === 1 ? 'product follows' : 'products follow'} on the next page.` : ''}</div>`
       + `${takeaway(read)}</div>`
       + `<div>${cols.length ? `<div class="rs-sub">Where one unit’s price goes (% of selling price)</div>${stacked(cols, 600, 380)}<div class="rleg">${[[SLATE, 'GST'], [RED, 'Commission'], [AMBER, 'Fulfil + inward'], [GREEN, 'Left']].map(([k, t]) => `<span><i style="background:${k}"></i>${esc(t)}</span>`).join('')}</div>` : ''}`
       + `${floors.length ? panel('What this means for advertising', `<p class="rp-p">Even if the product cost nothing, ROAS has to be at least <b>${Math.min(...floors).toFixed(2)}x${Math.max(...floors) - Math.min(...floors) > 0.005 ? `–${Math.max(...floors).toFixed(2)}x` : ''}</b> just to cover GST and Blinkit fees on the listed products. The real break-even is higher once product cost is added.</p>`, 'warm') : ''}</div></div>`,
@@ -730,16 +761,23 @@ export const REPORT_CSS = `
 .rpt .rul.two-col{columns:2;column-gap:28px}
 .rpt .rpill{display:inline-block;color:#fff;font-size:12px;letter-spacing:2.4px;font-weight:800;padding:8px 20px;border-radius:20px;margin-bottom:12px}
 .rpt .rpill.amber{background:${AMBER}}.rpt .rpill.teal{background:${TEAL}}.rpt .rpill.red{background:${RED}}
-.rpt .rtb{width:100%;border-collapse:collapse;margin-bottom:10px;table-layout:fixed}
+/* These undo the app's own table rules (style.css: at least 900px wide, no line breaks, 44px rows, capitals in Glass), which pushed slide tables off the page. */
+.rpt .rtb{width:100%;min-width:0;border-collapse:collapse;margin-bottom:10px;table-layout:fixed}
+.rpt .rtb th,.rpt .rtb td{height:auto;white-space:normal;line-height:1.3;letter-spacing:normal;text-transform:none}
 .rpt .rtb th{background:${NAVY};color:#fff;font-size:14px;font-weight:700;text-align:left;padding:10px 12px}
-.rpt .rtb th.n,.rpt .rtb td.n{text-align:right}
+.rpt .rtb th.n,.rpt .rtb td.n{text-align:right;overflow-wrap:normal}
+/* Slides are white paper in dark mode too: without this the tables take the dark page colour and cannot be read. */
+html[data-theme="dark"] .rpt .rtb{background:#fff;border-color:#E3E7EE}
+html[data-theme="dark"] .rpt .rtb th{border-bottom-color:#E3E7EE}
 .rpt .rtb td{font-size:14.5px;padding:8px 12px;border-bottom:1px solid #E3E7EE;vertical-align:middle;overflow-wrap:anywhere}
+.rpt .rtb.ol td:not(.n),.rpt .rtb.ol .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rpt .rtb.dn th{font-size:13.5px;padding:7px 8px}.rpt .rtb.dn td{font-size:13.5px;padding:var(--rp) 8px}
 .rpt .rtb tr.tot td{background:#F2F4F8}
 .rpt .rtb .sub{font-size:12px;color:${SLATE};font-weight:400}
 .rpt .gd{color:${GREEN};font-weight:700}.rpt .bd{color:${RED};font-weight:700}.rpt .mu{color:${SLATE};font-weight:700}.rpt .mu2{color:#AFC0D4;font-size:15px}
 .rpt .dc{display:inline-block;font-weight:700;font-size:13.5px;padding:7px 10px;text-align:center;width:100%}
 .rpt .dc.red{background:${RED};color:#fff}.rpt .dc.green{background:${GREEN};color:#fff}.rpt .dc.amber{background:#F1E1C9;color:#222}.rpt .dc.grey{background:#E8EBF0;color:#222}
-.rpt .rleg{display:flex;gap:22px;font-size:14px;margin:4px 0 0}.rpt .rleg i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+.rpt .rleg{display:flex;gap:22px;font-size:14px;margin:4px 0 14px}.rpt .rleg i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
 .rpt .rdec{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:6px}.rpt .rs-sub{margin-top:8px}
 .rpt .rdec-i{background:#F2F4F8;border-radius:10px;padding:22px 22px;display:flex;gap:14px;font-size:16px;line-height:1.35;font-weight:600;color:${NAVY}}
 .rpt .rdec-n{flex:none;width:34px;height:34px;border-radius:50%;background:${TEAL};color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
@@ -773,7 +811,7 @@ export function renderReport(data: BrandReport, settings: ReportSettings): strin
   const on = (key: string): boolean => can[key] === true && settings.sections[key] !== false;
   const slides: SlideFn[] = [coverSlide(c)];
   if (on('summary')) slides.push(summarySlide(c));
-  if (on('listing')) slides.push(listingSlide(c));
+  if (on('listing')) slides.push(...listingSlides(c));
   if (on('scope')) slides.push(scopeSlide(c));
   if (on('trajectory')) slides.push(trajectorySlide(c));
   if (on('products')) slides.push(productsSlide(c));
