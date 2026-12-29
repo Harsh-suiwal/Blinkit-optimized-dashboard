@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
   id          UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   email       TEXT UNIQUE NOT NULL,
   password    TEXT NOT NULL,           -- bcrypt hash
-  role        TEXT NOT NULL DEFAULT 'viewer',   -- 'admin' | 'viewer'
+  role        TEXT NOT NULL DEFAULT 'viewer',   -- a key of config/permissions.js: 'super_admin' | 'admin' | ...
   created_at  TIMESTAMPTZ DEFAULT now()
 );
 

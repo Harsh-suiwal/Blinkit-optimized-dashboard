@@ -86,6 +86,7 @@ const KvSessionStore = require('./store/sessionStore');
 const { requireAuth } = require('./middleware/auth');
 const { loadAccount, brandGuard, requirePerm, canSeeBrand } = require('./middleware/access');
 const { createUsersRouter } = require('./routes/users');
+const { createViewAsHandler } = require('./routes/viewAs');
 const { createStrategyRouter } = require('./routes/strategy');
 const { createBrandNotesRouter } = require('./routes/brandNotes');
 const accounts = require('./store/accounts');
@@ -207,8 +208,9 @@ app.use((req, res, next) => {
 });
 
 // Every /api call from here on: load the account (role, brands, active flag from storage), apply the brand
-// rules (middleware/access.js), then the route's own permission (requirePerm). Users API: admin only.
+// rules (middleware/access.js), then the route's own permission (requirePerm). Users API: manageUsers.
 app.use(loadAccount);
+app.post('/api/view-as', createViewAsHandler({ knownBrands: allBrandNames })); // before brandGuard: it must also work from inside a preview
 app.use(brandGuard);
 app.use('/api/users', createUsersRouter({ knownBrands: allBrandNames, dataBrands: knownBrandNames }));
 // Strategy tab: the router reads the brand's data through this function (same sources as /api/brand-overview and /api/brand-profit).
@@ -453,7 +455,7 @@ function stockSnapshotOfBrand(brand) {
 // typed in by hand on the Profit tab (COGS, GST %, commission %, settings, monthly other costs).
 // Brand aliases are kept (they only teach the app how to read names). Saved "undo the last upload"
 // copies are dropped, because an undo would bring the brand back. This cannot be undone.
-app.delete('/api/brand', requirePerm('deleteData'), mutating(async (req, res) => {
+app.delete('/api/brand', requirePerm('deleteData'), requirePerm('allBrands'), mutating(async (req, res) => {
   const brand = typeof req.query.brand === 'string' ? req.query.brand.trim() : '';
   if (!brand) return res.status(400).json({ error: 'brand is required.' });
   const typed = req.query.typed === '1';
@@ -497,6 +499,11 @@ app.delete('/api/brand', requirePerm('deleteData'), mutating(async (req, res) =>
   res.json({ ok: true, brand, removed });
 }));
 
+// A brand-limited account may only delete or put back stock rows of its own brands.
+function ownsRow(account, row) {
+  return canSeeBrand(account, row.brandName || brandOf(row.productName, '', loadAliases()) || 'Unknown');
+}
+
 // Removes one product+warehouse row from the current inventory view.
 // Kept intentionally simple: this only touches the current view (not the
 // 45/60 day snapshot history), since that history is shared across
@@ -511,7 +518,7 @@ app.delete('/api/products', requirePerm('deleteData'), mutating(async (req, res)
   if (!latest) return res.status(404).json({ error: 'No inventory data to delete from.' });
 
   const index = latest.rows.findIndex(
-    (r) => r.productName === productName && r.warehouseName === warehouseName
+    (r) => r.productName === productName && r.warehouseName === warehouseName && ownsRow(req.account, r)
   );
   if (index === -1) {
     return res.status(404).json({ error: `Row for "${productName}" / "${warehouseName}" not found.` });
@@ -529,6 +536,7 @@ app.delete('/api/products', requirePerm('deleteData'), mutating(async (req, res)
 app.post('/api/products/restore', requirePerm('deleteData'), mutating(async (req, res) => {
   const { row, index } = req.body || {};
   if (!row) return res.status(400).json({ error: 'row is required.' });
+  if (!ownsRow(req.account, row)) return res.status(404).json({ error: 'Not found.' });
 
   const latest = loadLatest();
   if (!latest) return res.status(404).json({ error: 'No inventory data to restore into.' });
@@ -897,7 +905,9 @@ app.delete('/api/sales-month', requirePerm('deleteData'), mutating(async (req, r
 }));
 
 app.post('/api/sales-month/restore', requirePerm('deleteData'), mutating(async (req, res) => {
-  const restored = await restoreMonth(req.body && req.body.slot);
+  const slot = req.body && req.body.slot;
+  if (!canSeeBrand(req.account, slot && slot.brandName)) return res.status(404).json({ error: 'Not found.' });
+  const restored = await restoreMonth(slot);
   if (!restored) return res.status(400).json({ error: 'Nothing valid to restore.' });
   res.json({ ok: true });
 }));
@@ -1283,6 +1293,12 @@ app.delete('/api/sales-history', requirePerm('deleteData'), mutating(async (req,
       return res.json({ ok: true, brand });
     }
   }
+  // A brand-limited account never reaches the wipe of every brand's sales and trend history below.
+  if (!req.account.perms.allBrands) {
+    if (latest) await kv.delete(SALES_LATEST_KEY); // it held only this brand
+    await clearUploadHashes('sales');
+    return res.json({ ok: true, brand });
+  }
 
   await clearHistory();
   await kv.delete(SALES_LATEST_KEY);
@@ -1294,7 +1310,7 @@ app.delete('/api/sales-history', requirePerm('deleteData'), mutating(async (req,
 // Removes one city (all brands) from the current view and purges its history so it
 // doesn't resurface as a "previous" comparison point later. Returns everything needed
 // to fully undo the delete (Ctrl+Z), including the trend-history snapshots.
-app.delete('/api/city-performance/:city', requirePerm('deleteData'), mutating(async (req, res) => {
+app.delete('/api/city-performance/:city', requirePerm('deleteData'), requirePerm('allBrands'), mutating(async (req, res) => {
   const { city } = req.params;
   const latest = loadSalesLatest();
   if (!latest) return res.status(404).json({ error: 'No sales data to delete from.' });
@@ -1316,7 +1332,7 @@ app.delete('/api/city-performance/:city', requirePerm('deleteData'), mutating(as
 }));
 
 // Re-inserts a previously deleted city (Ctrl+Z / undo), including its trend-history snapshots.
-app.post('/api/city-performance/restore', requirePerm('deleteData'), mutating(async (req, res) => {
+app.post('/api/city-performance/restore', requirePerm('deleteData'), requirePerm('allBrands'), mutating(async (req, res) => {
   const { cityRows, historySnapshots } = req.body || {};
   if (!Array.isArray(cityRows) || !cityRows.length) return res.status(400).json({ error: 'cityRows is required.' });
 
@@ -1646,6 +1662,12 @@ app.delete('/api/campaign-analysis', requirePerm('deleteData'), mutating(async (
     return res.status(400).json({ error: 'periodKey, sheetType and campaignId are required.' });
   }
 
+  // A brand-limited account only deletes a campaign that is wholly its own.
+  if (!req.account.perms.allBrands) {
+    const rows = loadCampaignStore().rows.filter((r) => r.periodKey === periodKey && r.sheetType === sheetType && String(r.campaignId) === String(campaignId));
+    if (!rows.length || !rows.every((r) => canSeeBrand(req.account, r.brandName))) return res.status(404).json({ error: 'Campaign not found.' });
+  }
+
   const removed = await removeCampaignRows(periodKey, sheetType, campaignId);
   if (!removed.length) return res.status(404).json({ error: 'Campaign not found.' });
   await clearUploadHashes('campaign');
@@ -1662,7 +1684,7 @@ app.post('/api/campaign-analysis/restore', requirePerm('deleteData'), mutating(a
   const { undoToken } = req.body || {};
   sweepCampaignTrash();
   const entry = undoToken ? campaignTrash.get(undoToken) : null;
-  const rows = entry ? entry.rows : null;
+  const rows = entry && entry.rows.every((r) => canSeeBrand(req.account, r.brandName)) ? entry.rows : null;
   if (!rows) return res.status(404).json({ error: 'Nothing to restore - the undo window has expired.' });
 
   await restoreCampaignRows(rows);
@@ -1791,8 +1813,10 @@ function start() {
   kv.init()
     .then((count) => {
       console.log(`Loaded ${count} kv_store key(s).`);
-      return accounts.migrateUnknownRoles().then((changed) => {
+      return accounts.migrateUnknownRoles().then(async (changed) => {
         if (changed) console.log(`Moved ${changed} account(s) with an unknown role to Ecom executive.`);
+        const supers = await accounts.migrateSuperAdmins(); // once, the first time this version starts
+        if (supers) console.log(`Made ${supers} admin account(s) Super admin.`);
         app.listen(PORT, () => {
           console.log(`Blinkit dashboard running at http://localhost:${PORT}`);
         });

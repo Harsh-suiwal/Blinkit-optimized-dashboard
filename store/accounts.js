@@ -1,16 +1,18 @@
 /**
  * User accounts.
  *   admin_users (Supabase) : id, email, password (bcrypt), role
- *   kv "userProfiles"      : { "<user id>": { name, brands: ["Brand", ...], active: true|false } }
+ *   kv "userProfiles"      : { "<user id>": { name, brands: ["Brand", ...], active: true|false, accessUntil: "YYYY-MM-DD" } }
+ *                            accessUntil = the last day the user can sign in (Indian time); missing or '' = no end date.
  * A user with no profile yet counts as active, with no name and no brands.
  *
  * The validators below are plain functions (no Express, no database) so they can be tested on their own.
  */
 const kv = require('./kv');
 const supabase = require('../db/supabase');
-const { getRolePermissions, getRoleLabels } = require('../config/permissions');
+const { SUPER_ADMIN, getRolePermissions, getRoleLabels } = require('../config/permissions');
 
 const PROFILES_KEY = 'userProfiles';
+const SUPER_READY_KEY = 'superAdminReady';
 const SESSION_PREFIX = 'session:';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD = 8;
@@ -23,7 +25,23 @@ function profileOf(userId) {
     name: typeof p.name === 'string' ? p.name : '',
     brands: Array.isArray(p.brands) ? p.brands.filter((b) => typeof b === 'string') : [],
     active: p.active !== false,
+    accessUntil: isDay(p.accessUntil) ? p.accessUntil : '',
   };
+}
+
+/** A real calendar day written YYYY-MM-DD. */
+function isDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/** Today's date in India, YYYY-MM-DD (the server itself runs on UTC). */
+const todayInIndia = (now = Date.now()) => new Date(now + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+/** May this profile sign in and use the app now? Active, and not past the last day of access. */
+function hasAccessNow(profile, today = todayInIndia()) {
+  return profile.active && (!profile.accessUntil || today <= profile.accessUntil);
 }
 
 /** Merges `patch` into one user's profile and saves the whole map (one write at a time). */
@@ -69,6 +87,70 @@ async function migrateUnknownRoles() {
   return changed;
 }
 
+/**
+ * Which accounts become Super admin the first time this version starts (pure). `users` = [{ id, role, active, brands }].
+ * Active admins with no brand ticked (they saw every brand on purpose). If every active admin has ticks, all of them,
+ * so nobody is locked out. Nobody when a Super admin already exists.
+ */
+function superAdminCandidates(users) {
+  if (users.some((u) => u.role === SUPER_ADMIN)) return [];
+  const admins = users.filter((u) => u.role === 'admin' && u.active);
+  const unticked = admins.filter((u) => !u.brands.length);
+  return (unticked.length ? unticked : admins).map((u) => u.id);
+}
+
+/** One-time start-up step (kv flag "superAdminReady"). Returns how many accounts became Super admin. */
+async function migrateSuperAdmins() {
+  if (kv.get(SUPER_READY_KEY, false)) return 0;
+  const { data, error } = await supabase.from('admin_users').select('id, role');
+  if (error) throw new Error(`super admin check failed: ${error.message}`);
+  const users = (data || []).map((row) => ({ ...row, ...profileOf(row.id) }));
+  const ids = superAdminCandidates(users);
+  for (const id of ids) {
+    const { error: updateError } = await supabase.from('admin_users').update({ role: SUPER_ADMIN }).eq('id', id);
+    if (updateError) throw new Error(`super admin update failed: ${updateError.message}`);
+  }
+  // Only done once a Super admin exists, so an empty database is not marked.
+  if (ids.length || users.some((u) => u.role === SUPER_ADMIN)) await kv.set(SUPER_READY_KEY, true);
+  return ids.length;
+}
+
+// --- Who may manage whom (pure) ---------------------------------------------------
+// `actor` is the signed-in account: { id, role, brands, perms }. Only a Super admin is unlimited.
+
+const isSuperAdmin = (account) => Boolean(account && account.role === SUPER_ADMIN);
+const hasBrand = (list, brand) => list.some((b) => b.trim().toLowerCase() === String(brand).trim().toLowerCase());
+
+/** May `actor` give this role to somebody? Others never give out every-brand or user-managing roles, nor more than they have. */
+function canGiveRole(actor, role) {
+  const roles = getRolePermissions();
+  if (!Object.prototype.hasOwnProperty.call(roles, role)) return false;
+  if (isSuperAdmin(actor)) return true;
+  const perms = roles[role];
+  if (role === SUPER_ADMIN || role === 'admin' || perms.allBrands || perms.manageUsers) return false;
+  return Object.keys(perms).every((key) => !perms[key] || actor.perms[key]);
+}
+
+/** May `actor` see and change this user? Others: only people whose brands are all their own, never themselves. */
+function canManageUser(actor, target) {
+  if (isSuperAdmin(actor)) return true;
+  if (target.id === actor.id || !canGiveRole(actor, target.role)) return false;
+  return target.brands.length > 0 && target.brands.every((b) => hasBrand(actor.brands, b));
+}
+
+/** The brands `actor` may tick for others. */
+function brandsToGive(actor, knownBrands) {
+  return isSuperAdmin(actor) ? knownBrands : knownBrands.filter((b) => hasBrand(actor.brands, b));
+}
+
+/** The reason a new or changed user would break the actor's limits, or null. */
+function changeBlocked(actor, next) {
+  if (isSuperAdmin(actor)) return null;
+  if (!canGiveRole(actor, next.role)) return 'You cannot give this role. Ask a Super admin.';
+  if (!next.brands.length) return 'Tick at least one brand for this person.';
+  return null;
+}
+
 // --- Validation (pure) ---------------------------------------------------------
 
 /** Trims a text field; returns { value } or { error }. */
@@ -97,6 +179,12 @@ function cleanBrands(list, knownBrands) {
   return { value: out };
 }
 
+/** The last day of access: '' or null = no end date. Returns { value } or { error }. */
+function cleanAccessUntil(value) {
+  if (value === undefined || value === null || value === '') return { value: '' };
+  return isDay(value) ? { value } : { error: 'The access end date must be a real date.' };
+}
+
 function cleanRole(role) {
   if (!isKnownRole(role)) return { error: 'Choose a role from the list.' };
   return { value: role };
@@ -116,8 +204,10 @@ function validateNewUser(input, knownBrands) {
   const brands = cleanBrands(input.brands, knownBrands);
   if (brands.error) return brands;
   if (input.active !== undefined && typeof input.active !== 'boolean') return { error: 'active must be true or false.' };
+  const until = cleanAccessUntil(input.accessUntil);
+  if (until.error) return until;
   return {
-    value: { email, password: input.password, name: name.value, role: role.value, brands: brands.value, active: input.active !== false },
+    value: { email, password: input.password, name: name.value, role: role.value, brands: brands.value, active: input.active !== false, accessUntil: until.value },
   };
 }
 
@@ -143,6 +233,11 @@ function validateUserPatch(input, knownBrands) {
     if (typeof input.active !== 'boolean') return { error: 'active must be true or false.' };
     value.active = input.active;
   }
+  if (input.accessUntil !== undefined) {
+    const until = cleanAccessUntil(input.accessUntil);
+    if (until.error) return until;
+    value.accessUntil = until.value;
+  }
   return { value };
 }
 
@@ -155,36 +250,46 @@ function validatePassword(input) {
 }
 
 /**
- * True when the change would leave no active admin. `users` = [{ id, role, active }].
- * Demoting the last active admin or deactivating them is refused; removing the admin role from one of
- * several admins is fine.
+ * True when the change would leave no active Super admin. `users` = [{ id, role, active }].
+ * Demoting or deactivating the last one is refused; one of several is fine.
  */
-function lastActiveAdminBlocked(users, userId, nextRole, nextActive) {
+function lastSuperAdminBlocked(users, userId, nextRole, nextActive) {
   const current = users.find((u) => u.id === userId);
   if (!current) return false;
-  const wasActiveAdmin = current.role === 'admin' && current.active;
-  const willBeActiveAdmin = nextRole === 'admin' && nextActive;
-  if (!wasActiveAdmin || willBeActiveAdmin) return false;
-  return !users.some((u) => u.id !== userId && u.role === 'admin' && u.active);
+  const wasActive = current.role === SUPER_ADMIN && current.active;
+  const willBeActive = nextRole === SUPER_ADMIN && nextActive;
+  if (!wasActive || willBeActive) return false;
+  return !users.some((u) => u.id !== userId && u.role === SUPER_ADMIN && u.active);
 }
 
-/** The role list for the Users page: [{ value, label }]. */
-function roleOptions() {
+/** The role list for the Users page: [{ value, label }]. With an actor: only the roles they may give. */
+function roleOptions(actor) {
   const roles = getRolePermissions();
   const labels = getRoleLabels();
-  return Object.keys(roles).map((value) => ({ value, label: labels[value] || value }));
+  return Object.keys(roles).filter((value) => !actor || canGiveRole(actor, value)).map((value) => ({ value, label: labels[value] || value }));
 }
 
 module.exports = {
   profileOf,
+  todayInIndia,
+  hasAccessNow,
+  cleanText,
+  cleanBrands,
   saveProfile,
   endSessionsOf,
   migrateUnknownRoles,
+  superAdminCandidates,
+  migrateSuperAdmins,
+  isSuperAdmin,
+  canGiveRole,
+  canManageUser,
+  brandsToGive,
+  changeBlocked,
   isKnownRole,
   validateNewUser,
   validateUserPatch,
   validatePassword,
-  lastActiveAdminBlocked,
+  lastSuperAdminBlocked,
   roleOptions,
   MIN_PASSWORD,
 };

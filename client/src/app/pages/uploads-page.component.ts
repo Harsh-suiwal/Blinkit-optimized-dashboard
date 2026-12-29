@@ -65,7 +65,7 @@ const NEXT_STEP: Record<UploadKind, { label: string; route: string }> = {
               <tbody>
                 @for (u of o.undo; track u.kind) {
                   <tr>
-                    <td>{{ u.label }}</td><td>{{ u.fileName || '-' }}</td><td>{{ timeText(u.at) }}</td><td>{{ u.brands.join(', ') || '-' }}</td>
+                    <td>{{ u.label }}</td><td><span class="fit-line">{{ u.fileName || '-' }}</span></td><td>{{ timeText(u.at) }}</td><td>{{ u.brands.join(', ') || '-' }}</td>
                     <td><button type="button" class="secondary-btn danger-btn" [class.confirming]="pendingUndo() === u.kind" (click)="undo(u)">{{ pendingUndo() === u.kind ? 'Confirm Reversion?' : 'Revert' }}</button></td>
                   </tr>
                 }
@@ -85,10 +85,10 @@ const NEXT_STEP: Record<UploadKind, { label: string; route: string }> = {
                 @for (b of o.brands; track b.brand) {
                   <tr>
                     <td><strong>{{ b.brand }}</strong></td>
-                    <td>@if (b.stock; as s) { {{ dateText(s.date) }}<br><span class="muted">{{ s.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
-                    <td>@if (b.sales; as s) { {{ dateText(s.date) }}<br><span class="muted">{{ rangeText(s.from, s.to) || s.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
-                    <td>@if (b.monthly; as m) { {{ m.months }} {{ m.months === 1 ? 'month' : 'months' }}: {{ m.first }}{{ m.months > 1 ? ' to ' + m.last : '' }}<br><span class="muted">Latest file {{ m.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
-                    <td>@if (b.advertising; as a) { {{ a.periods.join(', ') }}<br><span class="muted">{{ a.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
+                    <td>@if (b.stock; as s) { {{ dateText(s.date) }}<span class="muted fit-line">{{ s.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
+                    <td>@if (b.sales; as s) { {{ dateText(s.date) }}<span class="muted fit-line">{{ rangeText(s.from, s.to) || s.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
+                    <td>@if (b.monthly; as m) { {{ m.months }} {{ m.months === 1 ? 'month' : 'months' }}: {{ m.first }}{{ m.months > 1 ? ' to ' + m.last : '' }}<span class="muted fit-line">Latest file {{ m.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
+                    <td>@if (b.advertising; as a) { {{ a.periods.join(', ') }}<span class="muted fit-line">{{ a.fileName }}</span> } @else { <span class="muted">No data</span> }</td>
                     <td>@if (b.costs; as c) { {{ c.productCount }} products<br><span class="muted">{{ dateText(c.date) }}</span> } @else { <span class="muted">No data</span> }@if (b.typed) { <br><span class="muted">Manual data saved (COGS)</span> }</td>
                     <td><button type="button" class="secondary-btn danger-btn" (click)="openWipe(b.brand)">Remove Brand</button></td>
                   </tr>

@@ -10,19 +10,29 @@
  *   download     downloads Excel exports.
  *   manageUsers  the Users page: create users, set passwords, roles, brand ticks, active flag, role permissions.
  * A role name that is not in this table gets no access at all (fails closed).
+ *
+ * Super admin and Admin (Dec 2026):
+ *   super_admin  every permission, always (locked). The only role that creates or changes roles and brands, and the
+ *                only one that can give out Super admin, Admin, or any role with allBrands or manageUsers.
+ *   admin        only the brands ticked for them (allBrands is locked off, so no uploads) and always the Users page,
+ *                where they manage only their own brands' people (rules in store/accounts.js: canManageUser, canGiveRole).
  */
 const kv = require('../store/kv');
 
 const ROLE_PERMISSIONS_KEY = 'rolePermissions';
 
+const SUPER_ADMIN = 'super_admin';
+
 const ROLES = {
-  admin:          { allBrands: true,  profit: true,  upload: true,  deleteData: true,  download: true, manageUsers: true  },
+  super_admin:    { allBrands: true,  profit: true,  upload: true,  deleteData: true,  download: true, manageUsers: true  },
+  admin:          { allBrands: false, profit: true,  upload: false, deleteData: true,  download: true, manageUsers: true  },
   moderator:      { allBrands: true,  profit: true,  upload: true,  deleteData: false, download: true, manageUsers: false },
   ecom_manager:   { allBrands: false, profit: true,  upload: false, deleteData: false, download: true, manageUsers: false },
   ecom_executive: { allBrands: false, profit: false, upload: false, deleteData: false, download: true, manageUsers: false },
 };
 
 const ROLE_LABELS = {
+  super_admin: 'Super admin',
   admin: 'Admin',
   moderator: 'Moderator',
   ecom_manager: 'Ecom manager',
@@ -57,14 +67,18 @@ function readStore() {
 }
 
 function normalizeRolePerms(role, raw) {
+  if (role === SUPER_ADMIN) return { ...ROLES[SUPER_ADMIN] }; // locked: a saved table can never weaken it
   const defaults = ROLES[role] || {};
   const source = raw && typeof raw === 'object' ? raw : {};
   const out = {};
   for (const key of PERM_KEYS) {
     out[key] = typeof source[key] === 'boolean' ? source[key] : Boolean(defaults[key]);
   }
+  if (role === 'admin') {
+    out.allBrands = false; // also overrides a table saved before Super admin existed
+    out.manageUsers = true;
+  }
   out.upload = Boolean(out.upload && out.allBrands);
-  if (role === 'admin') out.manageUsers = true;
   return out;
 }
 
@@ -127,8 +141,14 @@ function validateRolePermissions(input) {
     if (cleaned.upload && !cleaned.allBrands) {
       return { error: `"${labels[role] || role}" cannot have Upload without All brands.` };
     }
+    if (role === SUPER_ADMIN && PERM_KEYS.some((key) => !cleaned[key])) {
+      return { error: 'Super admin always keeps every permission.' };
+    }
     if (role === 'admin' && !cleaned.manageUsers) {
       return { error: 'Admin must always keep Manage users permission.' };
+    }
+    if (role === 'admin' && cleaned.allBrands) {
+      return { error: 'Admin sees only ticked brands. Use Super admin for every brand.' };
     }
     next[role] = cleaned;
   }
@@ -213,6 +233,7 @@ async function resetRolePermissions() {
 }
 
 module.exports = {
+  SUPER_ADMIN,
   ROLES,
   ROLE_LABELS,
   BUILT_IN_ROLES,

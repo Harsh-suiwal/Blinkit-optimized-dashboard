@@ -2,7 +2,8 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
-import { AdminUser, RoleOption } from '../core/models';
+import { AuthService } from '../core/auth.service';
+import { AccessLogEntry, AdminUser, RoleOption } from '../core/models';
 import { usePageNote } from '../core/page-note';
 
 type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers';
@@ -22,6 +23,11 @@ interface PermApiResponse {
   permMeta?: PermMetaItem[];
 }
 
+const NO_PERMS: Record<PermKey, boolean> = { allBrands: false, profit: false, upload: false, deleteData: false, download: false, manageUsers: false };
+/** Unsaved work on this page, kept in this browser tab while a preview is open (never a password). */
+const DRAFT_KEY = 'usersPageDraft';
+const LOG_PAGE = 20;
+
 const DEFAULT_PERM_META: PermMetaItem[] = [
   { key: 'allBrands',   label: 'All brands',       description: 'See every brand; when off, restricted to ticked brands only.' },
   { key: 'profit',      label: 'View profit',      description: 'See profit figures, margins, and cost tabs.' },
@@ -31,7 +37,10 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
   { key: 'manageUsers', label: 'Manage users',     description: 'Access Users page, manage accounts, and edit role permissions.' },
 ];
 
-/** Admin-only Users & Permissions page (route /users). Server enforces manageUsers on every call. */
+/**
+ * Users & Permissions page (route /users, permission manageUsers). A Super admin sees everything here; an Admin sees
+ * only their own brands' people and the roles they may give. The server enforces both on every call.
+ */
 @Component({
   selector: 'app-users-page',
   imports: [FormsModule],
@@ -40,7 +49,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
       <div class="topbar-left">
         <div>
           <h1>User Access &amp; Permissions</h1>
-          <span class="muted">Access control &mdash; restricted to administrators. Updates take effect on each user's next action.</span>
+          <span class="muted">{{ superAdmin() ? 'You manage every user, role and brand.' : 'You manage the people of your own brands.' }} Updates take effect on each user's next action.</span>
         </div>
       </div>
     </header>
@@ -48,11 +57,12 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
       @if (message()) { <p class="muted">{{ message() }}</p> }
       @if (error()) { <p class="muted users-error">{{ error() }}</p> }
 
+      @if (superAdmin()) {
       <div class="overview-list profile-card sk-perms">
         <div class="perm-header">
           <div>
             <h3>Role permissions</h3>
-            <p class="muted">Create bespoke roles and fine-tune access for each one. Upload requires All brands; Admin always retains Manage users.</p>
+            <p class="muted">Create bespoke roles and fine-tune access for each one. Super admin always has everything. Admin sees only ticked brands and manages their people. Upload requires All brands.</p>
           </div>
           <div class="perm-actions">
             @if (hasPermChanges()) {
@@ -65,8 +75,24 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
         </div>
 
         <div class="profile-row perm-add-role">
-          <input type="text" [(ngModel)]="newRoleLabel" placeholder="AI Explorer" (keyup.enter)="addRole()" />
-          <button type="button" class="secondary-btn" (click)="addRole()" [disabled]="busy() || !newRoleLabel.trim()">Create role</button>
+          <input type="text" [(ngModel)]="newRoleLabel" placeholder="New role name" aria-label="New role name" />
+          <div class="users-brands">
+            @for (perm of permMeta(); track perm.key) {
+              @if (perm.key !== 'manageUsers') {
+                <label class="brand-chip" [title]="perm.description"><input type="checkbox" [checked]="newRolePerms[perm.key]" [disabled]="perm.key === 'upload' && !newRolePerms.allBrands" (change)="setNewRolePerm(perm.key, $any($event.target).checked)" /> {{ perm.label }}</label>
+              }
+            }
+          </div>
+          <div class="users-actions">
+            <button type="button" class="secondary-btn" title="See the dashboard with these ticks. Nothing is saved." (click)="previewNewRole()" [disabled]="busy()">Preview</button>
+            <button type="button" class="secondary-btn" (click)="addRole()" [disabled]="busy() || !newRoleLabel.trim()">Create role</button>
+          </div>
+        </div>
+        <div class="profile-row perm-preview-brand">
+          <span class="muted">Previews show this brand (for roles without All brands). A preview saves nothing.</span>
+          <select [(ngModel)]="previewBrand" aria-label="Brand to preview with">
+            @for (b of brands(); track b) { <option [value]="b">{{ b }}</option> }
+          </select>
         </div>
 
         @if (roleKeys().length) {
@@ -117,6 +143,17 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
                     }
                   </tr>
                 }
+                <tr>
+                  <td>
+                    <div class="perm-name">Preview</div>
+                    <div class="muted perm-desc">See the dashboard as this role, with the switches as they are now.</div>
+                  </td>
+                  @for (roleKey of roleKeys(); track roleKey) {
+                    <td class="perm-cell">
+                      @if (roleKey !== 'super_admin') { <button type="button" class="secondary-btn perm-preview" (click)="previewRole(roleKey)" [disabled]="busy()">Preview</button> }
+                    </td>
+                  }
+                </tr>
               </tbody>
             </table>
           </div>
@@ -139,6 +176,8 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
         </div>
       </div>
 
+      }
+
       <div class="overview-list profile-card sk-add-user">
         <h3>Add user</h3>
         <div class="profile-row"><span class="profile-label">Email</span><input type="email" [(ngModel)]="newUser.email" /></div>
@@ -153,6 +192,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
         <div class="profile-row">
           <span class="profile-label">Brands</span>
           <div class="users-brands">
+            @if (seesEveryBrand(newUser.role)) { <span class="muted">{{ roleLabel(newUser.role) }} sees every brand, so there is nothing to tick.</span> } @else {
             @if (brands().length) {
               <label class="brand-chip select-all">
                 <input type="checkbox" [checked]="allSelected(newUser.brands)" (change)="toggleAll(newUser.brands, $any($event.target).checked)" /> Select all
@@ -162,10 +202,18 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
               <label class="brand-chip"><input type="checkbox" [checked]="newUser.brands.includes(b)" (change)="toggle(newUser.brands, b, $any($event.target).checked)" /> {{ b }}</label>
             }
             @if (!brands().length) { <span class="muted">No brands available yet.</span> }
+            @else if (!newUser.brands.length) { <span class="muted">Tick at least one, or this person sees no brand.</span> }
+            }
           </div>
         </div>
         <div class="profile-row"><span class="profile-label">Active</span><input type="checkbox" [(ngModel)]="newUser.active" /></div>
-        <button type="button" class="secondary-btn" (click)="create()" [disabled]="busy()">Create user</button>
+        @if (newUser.role !== 'super_admin') {
+          <div class="profile-row"><span class="profile-label">Access ends after</span><span class="users-until"><span class="muted">{{ newUser.accessUntil ? 'Last day of access' : 'No end date' }}</span><input type="date" aria-label="Access ends after" [(ngModel)]="newUser.accessUntil" /></span></div>
+        }
+        <div class="users-actions">
+          <button type="button" class="secondary-btn" (click)="create()" [disabled]="busy()">Create user</button>
+          @if (superAdmin()) { <button type="button" class="secondary-btn" title="See the dashboard as this person would. Nothing is saved." (click)="previewPerson(newUser)" [disabled]="busy()">Preview</button> }
+        </div>
       </div>
 
       <div class="overview-list profile-card sk-users">
@@ -183,6 +231,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
               <div class="profile-row">
                 <span class="profile-label">Brands</span>
                 <div class="users-brands">
+                  @if (seesEveryBrand(editDraft.role)) { <span class="muted">{{ roleLabel(editDraft.role) }} sees every brand, so there is nothing to tick.</span> } @else {
                   @if (brands().length) {
                     <label class="brand-chip select-all">
                       <input type="checkbox" [checked]="allSelected(editDraft.brands)" (change)="toggleAll(editDraft.brands, $any($event.target).checked)" /> Select all
@@ -191,24 +240,60 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
                   @for (b of brands(); track b) {
                     <label class="brand-chip"><input type="checkbox" [checked]="editDraft.brands.includes(b)" (change)="toggle(editDraft.brands, b, $any($event.target).checked)" /> {{ b }}</label>
                   }
+                  @if (!editDraft.brands.length) { <span class="muted">Tick at least one, or this person sees no brand.</span> }
+                  }
                 </div>
               </div>
               <div class="profile-row"><span class="profile-label">Active</span><input type="checkbox" [(ngModel)]="editDraft.active" /></div>
+              @if (editDraft.role !== 'super_admin') {
+                <div class="profile-row"><span class="profile-label">Access ends after</span><span class="users-until"><span class="muted">{{ editDraft.accessUntil ? 'Last day of access' : 'No end date' }}</span><input type="date" aria-label="Access ends after" [(ngModel)]="editDraft.accessUntil" /></span></div>
+              }
               <div class="profile-row"><span class="profile-label">New password</span><input type="password" [(ngModel)]="passwordDraft" placeholder="Leave blank to keep the current password" /></div>
               <button type="button" class="secondary-btn" (click)="saveEdit(u)" [disabled]="busy()">Save</button>
+              @if (superAdmin() && editDraft.role !== 'super_admin') { <button type="button" class="secondary-btn" title="See the dashboard with these changes before saving them." (click)="previewPerson(editDraft)" [disabled]="busy()">Preview</button> }
               <button type="button" class="secondary-btn" (click)="cancelEdit()">Cancel</button>
             } @else {
               <strong>{{ u.name || u.email }}</strong>
-              <span class="muted">{{ u.email }} · {{ roleLabel(u.role) }} · {{ u.active ? 'Active' : 'Deactivated' }}</span>
-              <span class="muted">Brands: {{ u.brands.length ? u.brands.join(', ') : 'None assigned' }}</span>
+              <span class="muted">{{ u.email }} · {{ roleLabel(u.role) }} · {{ accessLabel(u) }}</span>
+              <span class="muted">Brands: {{ seesEveryBrand(u.role) ? 'Every brand' : (u.brands.length ? u.brands.join(', ') : 'None ticked, sees no brand') }}</span>
+              <span class="users-actions users-row-actions">
               <button type="button" class="secondary-btn" (click)="startEdit(u)">Edit</button>
+              @if (superAdmin() && u.role !== 'super_admin') { <button type="button" class="secondary-btn" title="See the dashboard exactly as this person does" (click)="viewAs(u)" [disabled]="busy()">View as</button> }
+              </span>
             }
           </div>
         }
       </div>
+
+      @if (superAdmin()) {
+        <div class="overview-list profile-card users-log">
+          <h3>Activity log</h3>
+          <p class="muted">Who changed whose access, role or brands. Newest first.</p>
+          @if (log().length) {
+            <div class="perm-table-wrap">
+              <table class="perm-table">
+                <thead><tr><th>When</th><th>Changed by</th><th>Who or what</th><th>Change</th></tr></thead>
+                <tbody>
+                  @for (entry of log(); track $index) {
+                    <tr><td class="users-log-when">{{ when(entry.at) }}</td><td>{{ entry.by }}</td><td>{{ entry.who }}</td><td>{{ entry.what }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (logTotal() > log().length) { <button type="button" class="secondary-btn users-log-more" (click)="loadLog(log().length + 50)">Show more</button> }
+          } @else { <p class="muted">Nothing yet. Changes made from now on are listed here.</p> }
+        </div>
+      }
     </section>
   `,
   styles: `
+    .users-actions, .users-until { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .users-row:has(> strong) > .users-row-actions { grid-area: 1 / 2 / span 3 / 3; }
+    .users-log { order: 7; grid-column: 1 / -1; }
+    .users-log-when { white-space: nowrap; }
+    .users-log-more { margin-top: 10px; }
+    .perm-add-role { flex-wrap: wrap; gap: 10px; }
+    .perm-preview { padding: 5px 10px; font-size: 12px; }
     .users-brands { display: flex; flex-wrap: wrap; gap: 8px; }
     .brand-chip {
       display: inline-flex; align-items: center; gap: 6px;
@@ -266,12 +351,14 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
 })
 export class UsersPageComponent implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
 
+  readonly superAdmin = signal(false);
   readonly users = signal<AdminUser[]>([]);
   readonly roles = signal<RoleOption[]>([]);
   readonly brands = signal<string[]>([]);
   readonly roleLabels = signal<Record<string, string>>({});
-  readonly builtInRoles = signal<string[]>(['admin', 'moderator', 'ecom_manager', 'ecom_executive']);
+  readonly builtInRoles = signal<string[]>(['super_admin', 'admin', 'moderator', 'ecom_manager', 'ecom_executive']);
   readonly permMeta = signal<PermMetaItem[]>(DEFAULT_PERM_META);
   readonly savedPerms = signal<RolePermsMap>({});
   readonly draftPerms = signal<RolePermsMap>({});
@@ -289,33 +376,129 @@ export class UsersPageComponent implements OnInit {
     () => JSON.stringify(this.draftPerms()) !== JSON.stringify(this.savedPerms()),
   );
 
-  newUser = { email: '', name: '', password: '', role: 'ecom_executive', brands: [] as string[], active: true };
-  editDraft = { name: '', role: '', brands: [] as string[], active: true };
+  newUser = { email: '', name: '', password: '', role: 'ecom_executive', brands: [] as string[], active: true, accessUntil: '' };
+  editDraft = { name: '', role: '', brands: [] as string[], active: true, accessUntil: '' };
   passwordDraft = '';
   newBrand = '';
   newRoleLabel = '';
+  newRolePerms = { ...NO_PERMS };
+  previewBrand = '';
+  readonly log = signal<AccessLogEntry[]>([]);
+  readonly logTotal = signal(0);
 
   constructor() {
-    usePageNote(() => "Restricted to administrators. Updates take effect on each user's next action.");
+    usePageNote(() => "Updates take effect on each user's next action.");
   }
 
   async ngOnInit() {
     await this.load();
+    this.restoreDraft();
+  }
+
+  async loadLog(limit = LOG_PAGE) {
+    try {
+      const { total, entries } = await this.api.accessLog(limit);
+      this.log.set(entries);
+      this.logTotal.set(total);
+    } catch { /* the rest of the page still works without the log */ }
+  }
+
+  /** "24 Dec 2026, 6:05 pm", Indian time. */
+  when(at: string) {
+    return new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  accessLabel(u: AdminUser) {
+    if (!u.active) return 'Deactivated';
+    if (!u.accessUntil) return 'Active';
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const day = new Date(`${u.accessUntil}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+    return u.accessUntil < today ? `Access ended after ${day}` : `Active until ${day}`;
+  }
+
+  // --- Preview ("View as") ---------------------------------------------------------
+
+  setNewRolePerm(key: PermKey, on: boolean) {
+    this.newRolePerms[key] = on;
+    if (key === 'allBrands' && !on) this.newRolePerms.upload = false;
+  }
+
+  previewNewRole() {
+    return this.preview({ draft: { name: this.newRoleLabel.trim() || 'New role', role: '', perms: this.newRolePerms, brands: this.previewBrands() } });
+  }
+
+  previewRole(roleKey: string) {
+    return this.preview({ draft: { name: 'Preview', role: roleKey, perms: this.draftPerms()[roleKey], brands: this.previewBrands() } });
+  }
+
+  /** A person as typed in the form, with the role's switches as they are on screen. */
+  previewPerson(person: { name: string; role: string; brands: string[] }) {
+    return this.preview({ draft: { name: person.name || 'New user', role: person.role, perms: this.draftPerms()[person.role], brands: person.brands } });
+  }
+
+  viewAs(u: AdminUser) {
+    return this.preview({ userId: u.id });
+  }
+
+  private previewBrands() {
+    return this.previewBrand ? [this.previewBrand] : [];
+  }
+
+  private async preview(body: Parameters<AuthService['startPreview']>[0]) {
+    await this.run(async () => {
+      this.keepDraft();
+      await this.auth.startPreview(body);
+    });
+  }
+
+  private keepDraft() {
+    const draft = {
+      newUser: { ...this.newUser, password: '' }, editingId: this.editingId(), editDraft: this.editDraft,
+      newRoleLabel: this.newRoleLabel, newRolePerms: this.newRolePerms, previewBrand: this.previewBrand,
+      perms: this.hasPermChanges() ? this.draftPerms() : null,
+    };
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* storage blocked: the form just starts empty again */ }
+  }
+
+  /** Puts back what was being typed before the preview. Not inside a preview of an Admin, who also has this page. */
+  private restoreDraft() {
+    if (!this.superAdmin()) return;
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+      sessionStorage.removeItem(DRAFT_KEY);
+      if (!draft) return;
+      this.newUser = draft.newUser;
+      this.newRoleLabel = draft.newRoleLabel;
+      this.newRolePerms = draft.newRolePerms;
+      if (this.brands().includes(draft.previewBrand)) this.previewBrand = draft.previewBrand;
+      if (this.users().some((u) => u.id === draft.editingId)) {
+        this.editDraft = draft.editDraft;
+        this.editingId.set(draft.editingId);
+      }
+      if (draft.perms && Object.keys(draft.perms).join() === Object.keys(this.savedPerms()).join()) this.draftPerms.set(draft.perms);
+    } catch { /* nothing to put back */ }
   }
 
   async load() {
     try {
-      const [data, permRes] = await Promise.all([
-        this.api.users(),
-        this.fetchJson<PermApiResponse>('/api/users/permissions'),
-      ]);
+      const data = await this.api.users();
+      this.superAdmin.set(data.superAdmin);
       this.users.set(data.users);
+      if (!data.superAdmin) {
+        this.roles.set(data.roles);
+        this.brands.set(data.brands);
+        if (!data.roles.some((r) => r.value === this.newUser.role)) this.newUser.role = data.roles[0]?.value ?? '';
+        return;
+      }
+      const permRes = await this.fetchJson<PermApiResponse>('/api/users/permissions');
       this.roles.set(permRes.roleOptions?.length ? permRes.roleOptions : data.roles);
       this.brands.set(data.brands);
       if (permRes.roleLabels) this.roleLabels.set(permRes.roleLabels);
       if (permRes.builtInRoles?.length) this.builtInRoles.set(permRes.builtInRoles);
       if (permRes.permMeta?.length) this.permMeta.set(permRes.permMeta);
       this.setPermsState(permRes.roles || {});
+      if (!data.brands.includes(this.previewBrand)) this.previewBrand = data.brands[0] ?? '';
+      void this.loadLog();
     } catch (err) {
       this.error.set((err as Error).message);
     }
@@ -342,14 +525,22 @@ export class UsersPageComponent implements OnInit {
     return Boolean(this.draftPerms()[roleKey]?.[key]);
   }
 
+  /** Saved permissions, so a draft tick in the table above never changes what the user cards say. */
+  seesEveryBrand(roleKey: string): boolean {
+    return Boolean(this.savedPerms()[roleKey]?.allBrands);
+  }
+
   isPermLocked(roleKey: string, key: PermKey): boolean {
-    if (roleKey === 'admin' && key === 'manageUsers') return true;
+    if (roleKey === 'super_admin') return true;
+    if (roleKey === 'admin' && (key === 'manageUsers' || key === 'allBrands')) return true;
     if (key === 'upload' && !this.permValue(roleKey, 'allBrands')) return true;
     return false;
   }
 
   permLockReason(roleKey: string, key: PermKey): string {
-    if (roleKey === 'admin' && key === 'manageUsers') return 'Administrators always retain Manage users access.';
+    if (roleKey === 'super_admin') return 'Super admin always has every permission.';
+    if (roleKey === 'admin' && key === 'manageUsers') return 'Admin always keeps the Users page, for their own brands.';
+    if (roleKey === 'admin' && key === 'allBrands') return 'Admin sees only ticked brands. Use Super admin for every brand.';
     if (key === 'upload' && !this.permValue(roleKey, 'allBrands')) return 'Requires All brands to be enabled first.';
     return '';
   }
@@ -369,14 +560,15 @@ export class UsersPageComponent implements OnInit {
     await this.run(async () => {
       const res = await this.fetchJson<PermApiResponse & { key: string; label: string }>('/api/users/roles', {
         method: 'POST',
-        body: JSON.stringify({ label }),
+        body: JSON.stringify({ label, perms: this.newRolePerms }),
       });
       if (res.roleLabels) this.roleLabels.set(res.roleLabels);
       if (res.roleOptions) this.roles.set(res.roleOptions);
       if (res.builtInRoles) this.builtInRoles.set(res.builtInRoles);
       this.setPermsState(res.roles);
       this.newRoleLabel = '';
-      this.message.set(`Role "${res.label}" created. Configure its permissions, then click Save changes.`);
+      this.newRolePerms = { ...NO_PERMS };
+      this.message.set(`Role "${res.label}" created. You can still change its permissions in the table.`);
     });
   }
 
@@ -473,8 +665,8 @@ export class UsersPageComponent implements OnInit {
 
   async create() {
     await this.run(async () => {
-      await this.api.createUser({ ...this.newUser });
-      this.newUser = { email: '', name: '', password: '', role: 'ecom_executive', brands: [], active: true };
+      await this.api.createUser({ ...this.newUser, accessUntil: this.newUser.role === 'super_admin' ? '' : this.newUser.accessUntil || '' });
+      this.newUser = { email: '', name: '', password: '', role: 'ecom_executive', brands: [], active: true, accessUntil: '' };
       await this.load();
       this.message.set('User created successfully.');
     });
@@ -482,7 +674,7 @@ export class UsersPageComponent implements OnInit {
 
   startEdit(u: AdminUser) {
     this.editingId.set(u.id);
-    this.editDraft = { name: u.name, role: u.role, brands: [...u.brands], active: u.active };
+    this.editDraft = { name: u.name, role: u.role, brands: [...u.brands], active: u.active, accessUntil: u.accessUntil };
     this.passwordDraft = '';
   }
 
@@ -493,7 +685,7 @@ export class UsersPageComponent implements OnInit {
 
   async saveEdit(u: AdminUser) {
     await this.run(async () => {
-      await this.api.updateUser(u.id, { ...this.editDraft });
+      await this.api.updateUser(u.id, { ...this.editDraft, accessUntil: this.editDraft.role === 'super_admin' ? '' : this.editDraft.accessUntil || '' });
       if (this.passwordDraft) await this.api.setUserPassword(u.id, this.passwordDraft);
       this.cancelEdit();
       await this.load();
@@ -507,6 +699,7 @@ export class UsersPageComponent implements OnInit {
     this.message.set('');
     try {
       await action();
+      if (this.superAdmin()) void this.loadLog(Math.max(LOG_PAGE, this.log().length));
     } catch (err) {
       this.error.set((err as Error).message);
     } finally {

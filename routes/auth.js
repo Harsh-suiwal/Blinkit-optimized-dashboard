@@ -7,7 +7,7 @@ const bcrypt = require('bcrypt');
 const rateLimit = require('express-rate-limit');
 const supabase = require('../db/supabase');
 const accounts = require('../store/accounts');
-const { accountFrom, resolveAccount, publicAccount } = require('../middleware/access');
+const { accountFrom, accountForSession, publicAccount } = require('../middleware/access');
 
 const router = express.Router();
 
@@ -41,8 +41,8 @@ router.post('/login', loginLimiter, async (req, res) => {
     }
 
     const match = await bcrypt.compare(password, user.password);
-    // A deactivated user gets the same answer as a wrong password.
-    if (!match || !accounts.profileOf(user.id).active) {
+    // A deactivated user, or one past their access end date, gets the same answer as a wrong password.
+    if (!match || !accounts.hasAccessNow(accounts.profileOf(user.id))) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
@@ -92,9 +92,9 @@ router.get('/me', async (req, res) => {
   }
   try {
     // Read again every time: role, brands and active flag can change while the session lives.
-    const account = await resolveAccount(req.session.user.id);
+    const { account, preview } = await accountForSession(req.session);
     if (!account) return res.status(401).json({ error: 'Not logged in.' });
-    res.json({ user: publicAccount(account) });
+    res.json({ user: { ...publicAccount(account), preview } });
   } catch (err) {
     console.error('Account lookup failed:', err.message);
     res.status(500).json({ error: 'Internal server error.' });

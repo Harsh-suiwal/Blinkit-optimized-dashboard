@@ -66,6 +66,7 @@ Module._load = function (request, parent, ...rest) {
 };
 
 const accounts = require('../store/accounts');
+const accessLog = require('../store/accessLog');
 const access = require('../middleware/access');
 const { ROLES } = require('../config/permissions');
 
@@ -88,8 +89,8 @@ function mockRes() {
 const JSON_TEXT = (v) => JSON.stringify(v);
 
 // --- Permissions table -------------------------------------------------------------
-check('admin has every permission', () => {
-  const p = access.permsFor('admin');
+check('super admin has every permission', () => {
+  const p = access.permsFor('super_admin');
   assert.deepStrictEqual(Object.values(p).every(Boolean), true);
 });
 check('moderator sees all brands and uploads; cannot manage users', () => {
@@ -123,7 +124,7 @@ check('unknown role gets no permission at all (fails closed)', () => {
 // --- Brand decisions -----------------------------------------------------------------
 const restricted = { perms: access.permsFor('ecom_manager'), brands: ['Oicia', 'Knife PB'] };
 const noBrands = { perms: access.permsFor('ecom_executive'), brands: [] };
-const all = { perms: access.permsFor('admin'), brands: [] };
+const all = { perms: access.permsFor('super_admin'), brands: [] };
 
 check('all-brands account: any brand and no brand pass', () => {
   assert.strictEqual(access.brandDecision(all, { path: '/api/summary', query: {} }), null);
@@ -207,23 +208,105 @@ check('validateUserPatch: only the fields sent are returned', () => {
   assert.ok(accounts.validateUserPatch({ active: 'no' }, KNOWN).error);
 });
 check('last-admin rule: demoting or deactivating the only active admin is refused', () => {
-  const users = [{ id: 'a', role: 'admin', active: true }, { id: 'b', role: 'moderator', active: true }];
-  assert.strictEqual(accounts.lastActiveAdminBlocked(users, 'a', 'moderator', true), true);
-  assert.strictEqual(accounts.lastActiveAdminBlocked(users, 'a', 'admin', false), true);
+  const users = [{ id: 'a', role: 'super_admin', active: true }, { id: 'b', role: 'moderator', active: true }];
+  assert.strictEqual(accounts.lastSuperAdminBlocked(users, 'a', 'moderator', true), true);
+  assert.strictEqual(accounts.lastSuperAdminBlocked(users, 'a', 'super_admin', false), true);
 });
 check('last-admin rule: allowed when another active admin exists', () => {
-  const users = [{ id: 'a', role: 'admin', active: true }, { id: 'c', role: 'admin', active: true }];
-  assert.strictEqual(accounts.lastActiveAdminBlocked(users, 'a', 'moderator', true), false);
-  const inactiveOther = [{ id: 'a', role: 'admin', active: true }, { id: 'c', role: 'admin', active: false }];
-  assert.strictEqual(accounts.lastActiveAdminBlocked(inactiveOther, 'a', 'admin', false), true, 'an inactive admin does not count');
+  const users = [{ id: 'a', role: 'super_admin', active: true }, { id: 'c', role: 'super_admin', active: true }];
+  assert.strictEqual(accounts.lastSuperAdminBlocked(users, 'a', 'moderator', true), false);
+  const inactiveOther = [{ id: 'a', role: 'super_admin', active: true }, { id: 'c', role: 'super_admin', active: false }];
+  assert.strictEqual(accounts.lastSuperAdminBlocked(inactiveOther, 'a', 'super_admin', false), true, 'an inactive admin does not count');
 });
 check('last-admin rule: changing a non-admin never blocks', () => {
-  const users = [{ id: 'a', role: 'admin', active: true }, { id: 'b', role: 'ecom_executive', active: true }];
-  assert.strictEqual(accounts.lastActiveAdminBlocked(users, 'b', 'moderator', false), false);
+  const users = [{ id: 'a', role: 'super_admin', active: true }, { id: 'b', role: 'ecom_executive', active: true }];
+  assert.strictEqual(accounts.lastSuperAdminBlocked(users, 'b', 'moderator', false), false);
 });
-check('lastActiveAdminBlocked: reactivating the admin itself is never blocked', () => {
-  const users = [{ id: 'a', role: 'admin', active: false }];
-  assert.strictEqual(accounts.lastActiveAdminBlocked(users, 'a', 'admin', true), false);
+check('lastSuperAdminBlocked: reactivating the admin itself is never blocked', () => {
+  const users = [{ id: 'a', role: 'super_admin', active: false }];
+  assert.strictEqual(accounts.lastSuperAdminBlocked(users, 'a', 'super_admin', true), false);
+});
+
+// --- Super admin and Admin -----------------------------------------------------------------
+const boss = { id: 'b', role: 'super_admin', brands: [], perms: access.permsFor('super_admin') };
+const brandAdmin = { id: 'x', role: 'admin', brands: ['Oicia'], perms: access.permsFor('admin') };
+check('super admin has every permission; admin never has all brands or uploads', () => {
+  assert.ok(Object.values(boss.perms).every(Boolean));
+  assert.strictEqual(brandAdmin.perms.allBrands, false);
+  assert.strictEqual(brandAdmin.perms.upload, false);
+  assert.strictEqual(brandAdmin.perms.manageUsers, true);
+});
+check('a permission table saved before Super admin existed cannot give admins every brand', () => {
+  kvData.set('rolePermissions', { permissions: { admin: { allBrands: true, profit: true, upload: true, deleteData: true, download: true, manageUsers: true }, super_admin: { allBrands: false } }, labels: {} });
+  try {
+    assert.strictEqual(access.permsFor('admin').allBrands, false);
+    assert.strictEqual(access.permsFor('admin').upload, false);
+    assert.strictEqual(access.permsFor('super_admin').allBrands, true);
+  } finally { kvData.delete('rolePermissions'); }
+});
+check('an admin with a brand ticked cannot reach another brand; with none ticked, no brand at all', () => {
+  assert.strictEqual(access.brandDecision(brandAdmin, { path: '/api/summary', query: { brand: 'Oicia' } }), null);
+  assert.strictEqual(access.brandDecision(brandAdmin, { path: '/api/summary', query: { brand: 'Zebra Brand' } }).status, 404);
+  assert.strictEqual(access.brandDecision({ ...brandAdmin, brands: [] }, { path: '/api/summary', query: { brand: 'Oicia' } }).status, 403);
+});
+check('roles an admin may give: no super admin, admin or moderator', () => {
+  assert.deepStrictEqual(accounts.roleOptions(brandAdmin).map((r) => r.value), ['ecom_manager', 'ecom_executive']);
+  assert.strictEqual(accounts.roleOptions(boss).length, 5);
+});
+check('an admin cannot give a role that has a permission they lack', () => {
+  const noProfit = { ...brandAdmin, perms: { ...brandAdmin.perms, profit: false } };
+  assert.deepStrictEqual(accounts.roleOptions(noProfit).map((r) => r.value), ['ecom_executive']);
+});
+check('people an admin manages: only those wholly inside their brands, never themselves', () => {
+  const who = (over) => accounts.canManageUser(brandAdmin, { id: 'u', role: 'ecom_manager', brands: ['oicia'], ...over });
+  assert.strictEqual(who({}), true);
+  assert.strictEqual(who({ brands: ['Oicia', 'Zebra Brand'] }), false);
+  assert.strictEqual(who({ brands: [] }), false);
+  assert.strictEqual(who({ id: 'x' }), false);
+  assert.strictEqual(who({ role: 'admin' }), false);
+  assert.strictEqual(accounts.canManageUser(boss, { id: 'x', role: 'admin', brands: [] }), true);
+});
+check('changes an admin makes stay inside their limits', () => {
+  assert.deepStrictEqual(accounts.brandsToGive(brandAdmin, KNOWN), ['Oicia']);
+  assert.ok(accounts.changeBlocked(brandAdmin, { role: 'admin', brands: ['Oicia'] }));
+  assert.ok(accounts.changeBlocked(brandAdmin, { role: 'ecom_manager', brands: [] }));
+  assert.strictEqual(accounts.changeBlocked(brandAdmin, { role: 'ecom_manager', brands: ['Oicia'] }), null);
+});
+check('first start: admins with no ticks become super admin; all active ones if every admin has ticks', () => {
+  const u = (id, brands, active = true, role = 'admin') => ({ id, role, active, brands });
+  assert.deepStrictEqual(accounts.superAdminCandidates([u('a', []), u('b', ['Oicia']), u('c', [], false)]), ['a']);
+  assert.deepStrictEqual(accounts.superAdminCandidates([u('a', ['Oicia']), u('b', ['Oicia'])]), ['a', 'b']);
+  assert.deepStrictEqual(accounts.superAdminCandidates([u('a', []), u('s', [], true, 'super_admin')]), []);
+});
+
+// --- Access end date, activity log, preview ------------------------------------------------
+check('access end date: works on the last day, over the day after; none = no end', () => {
+  const p = { active: true, accessUntil: '2026-12-31' };
+  assert.strictEqual(accounts.hasAccessNow(p, '2026-12-31'), true);
+  assert.strictEqual(accounts.hasAccessNow(p, '2027-01-01'), false);
+  assert.strictEqual(accounts.hasAccessNow({ active: true, accessUntil: '' }, '2099-01-01'), true);
+  assert.strictEqual(accounts.hasAccessNow({ active: false, accessUntil: '' }), false);
+});
+check('access end date: the day changes at midnight in India, not UTC', () => {
+  assert.strictEqual(accounts.todayInIndia(Date.parse('2026-12-31T18:29:59Z')), '2026-12-31');
+  assert.strictEqual(accounts.todayInIndia(Date.parse('2026-12-31T18:30:00Z')), '2027-01-01');
+});
+check('access end date: only a real date is accepted', () => {
+  assert.strictEqual(accounts.validateUserPatch({ accessUntil: '2027-01-31' }, KNOWN).value.accessUntil, '2027-01-31');
+  assert.strictEqual(accounts.validateUserPatch({ accessUntil: null }, KNOWN).value.accessUntil, '');
+  for (const bad of ['2027-02-30', '31-01-2027', 5]) assert.ok(accounts.validateUserPatch({ accessUntil: bad }, KNOWN).error);
+});
+check('activity log: says what changed, and nothing when nothing did', () => {
+  const u = { name: 'Asha', role: 'ecom_manager', brands: ['Oicia'], active: true, accessUntil: '' };
+  const labels = { ecom_manager: 'Ecom manager', admin: 'Admin' };
+  assert.deepStrictEqual(accessLog.describeUserChange(u, { ...u }, labels), []);
+  assert.deepStrictEqual(accessLog.describeUserChange(u, { ...u, role: 'admin', brands: ['Knife PB'], active: false }, labels),
+    ['role: Ecom manager to Admin', 'brands added: Knife PB', 'brands removed: Oicia', 'deactivated']);
+});
+check('preview: looking is allowed, every change is refused', () => {
+  assert.strictEqual(access.previewBlocks({ method: 'GET', path: '/api/products' }), false);
+  assert.strictEqual(access.previewBlocks({ method: 'POST', path: '/api/view-as' }), false);
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.strictEqual(access.previewBlocks({ method, path: '/api/users' }), true);
 });
 
 // --- Account lookup and middleware (fake database) -----------------------------------------
@@ -316,6 +399,27 @@ async function run() {
     assert.strictEqual(changed, 1);
     assert.strictEqual(tables.admin_users.find((u) => u.id === 'u-old').role, 'ecom_executive');
     assert.strictEqual(tables.admin_users.find((u) => u.id === 'u-admin').role, 'admin');
+  });
+  await checkAsync('an ended access is no longer found (401 on the next click)', async () => {
+    await accounts.saveProfile('u-mgr', { accessUntil: '2020-01-01' });
+    assert.strictEqual(await access.resolveAccount('u-mgr'), null);
+    await accounts.saveProfile('u-mgr', { accessUntil: '' });
+  });
+  await checkAsync('view as: only a Super admin session is switched', async () => {
+    tables.admin_users.push({ id: 'u-boss', email: 'boss@x.test', password: 'h', role: 'super_admin' });
+    const as = (id) => access.accountForSession({ user: { id }, viewAs: { userId: 'u-mgr' } });
+    assert.strictEqual((await as('u-boss')).account.id, 'u-mgr');
+    assert.strictEqual((await as('u-boss')).signed.id, 'u-boss');
+    assert.strictEqual((await as('u-exec')).account.id, 'u-exec');
+    assert.strictEqual((await as('u-exec')).preview, null);
+    tables.admin_users.splice(tables.admin_users.findIndex((u) => u.id === 'u-boss'), 1);
+  });
+  await checkAsync('migrateSuperAdmins: runs once, never again', async () => {
+    assert.strictEqual(await accounts.migrateSuperAdmins(), 1);
+    assert.strictEqual(tables.admin_users.find((u) => u.id === 'u-admin').role, 'super_admin');
+    tables.admin_users.push({ id: 'u-late', email: 'late@x.test', password: 'h', role: 'admin' });
+    assert.strictEqual(await accounts.migrateSuperAdmins(), 0);
+    assert.strictEqual(tables.admin_users.find((u) => u.id === 'u-late').role, 'admin');
   });
 }
 

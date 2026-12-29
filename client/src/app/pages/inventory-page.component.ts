@@ -1,4 +1,4 @@
-﻿import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
+﻿import { Component, HostListener, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
@@ -90,7 +90,7 @@ function readHiddenFeeders(): string[] {
       </div>
       @if (canUpload()) { <app-upload-box label="Upload Inventory" accept=".xlsx" [run]="uploadRun" /> }
       @if (isAdmin()) { <button type="button" class="mv-act mv-red" title="Clear data" aria-label="Clear data" (click)="clearOpen.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3h6v3"/></svg></button> }
-      <button type="button" class="mv-ic" mvBusy title="Full report" aria-label="Full report" (click)="download('/api/export-all')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 17v-4"/><path d="M12 17v-6"/><path d="M15 17v-2"/></svg></button>
+      @if (auth.user()?.perms?.allBrands) { <button type="button" class="mv-ic" mvBusy title="Full report" aria-label="Full report" (click)="download('/api/export-all')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 17v-4"/><path d="M12 17v-6"/><path d="M15 17v-2"/></svg></button> }
       @if (!ui.presenting()) { <button type="button" class="mv-act mv-green" mvBusy title="Get sheet" aria-label="Get sheet" (click)="download('/api/export')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="M7 11l5 5l5 -5"/><path d="M5 20h14"/></svg></button> }
     </section>
     } @else {
@@ -99,7 +99,7 @@ function readHiddenFeeders(): string[] {
       <div class="topbar-right">
         @if (canUpload()) { <app-upload-box label="Upload Inventory" accept=".xlsx" [run]="uploadRun" /> }
         @if (!ui.presenting()) { <button class="secondary-btn sk-sheet" (click)="download('/api/export')">Get Sheet</button> }
-        <button class="secondary-btn full-report-btn" (click)="download('/api/export-all')">{{ ui.sleek() ? '' : '📊 ' }}Full Report</button>
+        @if (auth.user()?.perms?.allBrands) { <button class="secondary-btn full-report-btn" (click)="download('/api/export-all')">{{ ui.sleek() ? '' : '📊 ' }}Full Report</button> }
         @if (isAdmin()) { <button class="secondary-btn danger-btn" (click)="clearOpen.set(true)">{{ ui.sleek() ? '' : '🗑️ ' }}Clear Data</button> }
       </div>
     </header>
@@ -448,7 +448,7 @@ export class InventoryPageComponent implements OnInit {
     effect(() => {
       this.ui.focusedProduct();
       this.ui.focusedBrand();
-      if (this.initialized) void this.load();
+      if (this.initialized) untracked(() => void this.load());
     });
   }
 
@@ -578,7 +578,7 @@ export class InventoryPageComponent implements OnInit {
     clearTimeout(this.pendingTimer);
     this.pendingDelete.set('');
     try {
-      const result = await this.api.deleteProduct(row);
+      const result = await this.api.deleteProduct(row, this.ui.focusedBrand());
       const index = this.rows().findIndex((item) => this.rowKey(item) === key);
       this.rows.update((items) => items.filter((item) => this.rowKey(item) !== key));
       this.undoStack.push({ row: result.removedRow || row, index: result.index ?? index });
@@ -594,7 +594,7 @@ export class InventoryPageComponent implements OnInit {
     if (!record) return;
     event.preventDefault();
     try {
-      await this.api.restoreProduct(record.row, record.index);
+      await this.api.restoreProduct(record.row, record.index, this.ui.focusedBrand());
       this.rows.update((items) => { const next = [...items]; next.splice(Math.max(0, Math.min(record.index, next.length)), 0, record.row); return next; });
       this.setStatus('Restored.', 'success');
     } catch (error) { this.setStatus(this.message(error), 'error'); }
@@ -608,10 +608,18 @@ export class InventoryPageComponent implements OnInit {
     return 'No data yet. Upload a report to get started.';
   }
 
+  /** A brand-limited account must name one of its own brands; '' for an account that sees every brand. */
+  private requiredBrand() {
+    const mine = this.auth.user()?.brands;
+    if (!mine) return '';
+    const current = this.ui.focusedBrand().toLowerCase();
+    return mine.find((b) => b.toLowerCase() === current) ?? mine[0] ?? '';
+  }
+
   private async load() {
     const seq = ++this.loadSeq; // only the newest load may write state
     try {
-      const data = await this.api.products();
+      const data = await this.api.products(this.requiredBrand());
       if (seq !== this.loadSeq) return;
       this.rows.set(data.rows || []);
       this.brandUploads.set(data.brandUploads || {});

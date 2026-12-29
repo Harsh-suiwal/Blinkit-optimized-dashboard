@@ -22,7 +22,7 @@ import {
   ProductSalesRow,
   SalesSummary,
   User,
-  AdminUser,
+  AccessLogEntry, AdminUser,
   UsersResponse,
   BrandOverview,
   StrategyInputs,
@@ -63,21 +63,31 @@ export class ApiService {
     return this.post<{ ok: boolean }>('/api/logout', {});
   }
 
-  /** Users (admin only). */
+  /** Users (manageUsers). An Admin gets only their own brands' people. */
   users() {
     return this.get<UsersResponse>('/api/users');
   }
 
-  createUser(body: { email: string; password: string; name: string; role: string; brands: string[]; active: boolean }) {
+  createUser(body: { email: string; password: string; name: string; role: string; brands: string[]; active: boolean; accessUntil: string }) {
     return this.post<{ user: AdminUser }>('/api/users', body);
   }
 
-  updateUser(id: string, body: { name?: string; role?: string; brands?: string[]; active?: boolean }) {
+  updateUser(id: string, body: { name?: string; role?: string; brands?: string[]; active?: boolean; accessUntil?: string }) {
     return this.patch<{ user: AdminUser }>(`/api/users/${encodeURIComponent(id)}`, body);
   }
 
   setUserPassword(id: string, password: string) {
     return this.post<{ ok: boolean }>(`/api/users/${encodeURIComponent(id)}/password`, { password });
+  }
+
+  /** Super admin only: see the dashboard as a user, or with settings that are not saved; { stop: true } ends it. */
+  viewAs(body: { userId: string } | { draft: { name: string; role: string; perms?: Record<string, boolean>; brands: string[] } } | { stop: true }) {
+    return this.post<{ ok: boolean }>('/api/view-as', body);
+  }
+
+  /** Activity log, newest first (Super admin only). */
+  accessLog(limit: number) {
+    return this.get<{ total: number; entries: AccessLogEntry[] }>(`/api/users/log?limit=${limit}`);
   }
 
   addBrand(name: string) {
@@ -118,13 +128,15 @@ export class ApiService {
     return this.delete<{ ok: boolean }>(`/api/campaign-data${this.brandQuery(brand)}`);
   }
 
-  deleteProduct(row: ProductRow) {
+  /** brand = the brand on screen; a brand-limited account must name it on every change. */
+  deleteProduct(row: ProductRow, brand = '') {
     const query = new URLSearchParams({ productName: row.productName, warehouseName: row.warehouseName });
+    if (brand) query.set('brand', brand);
     return this.delete<{ ok: boolean; removedRow: ProductRow; index: number }>(`/api/products?${query}`);
   }
 
-  restoreProduct(row: ProductRow, index: number) {
-    return this.post<{ ok: boolean }>('/api/products/restore', { row, index });
+  restoreProduct(row: ProductRow, index: number, brand = '') {
+    return this.post<{ ok: boolean }>('/api/products/restore', { row, index, ...(brand ? { brand } : {}) });
   }
 
   productNames() {
@@ -210,12 +222,12 @@ export class ApiService {
     return Object.keys(campaignBrands).length ? { campaignBrands: JSON.stringify(campaignBrands) } : {};
   }
 
-  deleteCampaign(periodKey: string, sheetType: CampaignSheetType, campaignId: string) {
-    return this.delete<{ ok: boolean; removedRows: number; undoToken: string }>('/api/campaign-analysis', { periodKey, sheetType, campaignId });
+  deleteCampaign(periodKey: string, sheetType: CampaignSheetType, campaignId: string, brand = '') {
+    return this.delete<{ ok: boolean; removedRows: number; undoToken: string }>('/api/campaign-analysis', { periodKey, sheetType, campaignId, ...(brand ? { brand } : {}) });
   }
 
-  restoreCampaign(undoToken: string) {
-    return this.post<{ ok: boolean; restoredRows: number }>('/api/campaign-analysis/restore', { undoToken });
+  restoreCampaign(undoToken: string, brand = '') {
+    return this.post<{ ok: boolean; restoredRows: number }>('/api/campaign-analysis/restore', { undoToken, ...(brand ? { brand } : {}) });
   }
 
   addBrandAlias(raw: string, canonical: string) {
@@ -284,8 +296,8 @@ export class ApiService {
     return this.delete<{ ok: boolean; removed: unknown }>(`/api/sales-month?${query}`);
   }
 
-  restoreSalesMonth(slot: unknown) {
-    return this.post<{ ok: boolean }>('/api/sales-month/restore', { slot });
+  restoreSalesMonth(slot: unknown, brand: string) {
+    return this.post<{ ok: boolean }>('/api/sales-month/restore', { slot, brand });
   }
 
   /** Monthly profit / loss and ROI for one brand (admin only). */

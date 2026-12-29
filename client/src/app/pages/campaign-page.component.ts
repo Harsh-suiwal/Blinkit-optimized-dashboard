@@ -1115,7 +1115,7 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     clearTimeout(this.timer);
     this.pendingDelete.set(null);
     try {
-      const result = await this.api.deleteCampaign(this.selectedPeriod(), row.sheetType, row.campaignId);
+      const result = await this.api.deleteCampaign(this.selectedPeriod(), row.sheetType, row.campaignId, this.ui.focusedBrand());
       this.undoStack.push({ periodKey: this.selectedPeriod(), undoToken: result.undoToken });
       if (this.undoStack.length > 15) this.undoStack.shift();
       this.collapse();
@@ -1132,7 +1132,7 @@ export class CampaignPageComponent implements OnInit, OnDestroy {
     event.preventDefault();
     this.undoStack.pop();
     try {
-      await this.api.restoreCampaign(record.undoToken);
+      await this.api.restoreCampaign(record.undoToken, this.ui.focusedBrand());
       await this.load(record.periodKey);
       this.setStatus('Restored.', 'success');
     } catch (error) { this.setStatus(this.message(error), 'error'); }

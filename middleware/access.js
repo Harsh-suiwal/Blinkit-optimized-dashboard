@@ -42,15 +42,39 @@ function accountFrom(row, profile) {
   };
 }
 
-/** Looks a user up again: the role and brands come from storage, not from the session. */
-async function resolveAccount(userId) {
+/**
+ * Looks a user up again: the role and brands come from storage, not from the session. Null when there is no such
+ * user, or they are deactivated or past their access end date (`evenWithoutAccess` skips that, for previews).
+ */
+async function resolveAccount(userId, { evenWithoutAccess = false } = {}) {
   const { data: row, error } = await supabase.from('admin_users').select('id, email, role').eq('id', userId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!row) return null;
   const profile = accounts.profileOf(row.id);
-  if (!profile.active) return null;
+  if (!evenWithoutAccess && !accounts.hasAccessNow(profile)) return null;
   return accountFrom(row, profile);
 }
+
+/**
+ * Who this session acts as: { signed, account, preview }. `signed` is the person who logged in. Normally `account` is the
+ * same; while a Super admin uses "View as" (routes/viewAs.js) it is the person or the unsaved settings being previewed.
+ */
+async function accountForSession(session) {
+  const signed = await resolveAccount(session.user.id);
+  const same = { signed, account: signed, preview: null };
+  const viewAs = session.viewAs;
+  if (!signed || !viewAs || !accounts.isSuperAdmin(signed)) return same; // also when they stopped being Super admin
+  if (viewAs.draft) {
+    const account = { id: 'preview', email: '', ...viewAs.draft };
+    return { signed, account, preview: { name: account.name } };
+  }
+  const account = await resolveAccount(viewAs.userId, { evenWithoutAccess: true });
+  return account ? { signed, account, preview: { name: account.name || account.email } } : same;
+}
+
+// A preview only looks: every other change is refused. The second path is a POST that only reads.
+const PREVIEW_POSTS = new Set(['/api/view-as', '/api/product-month-detail']);
+const previewBlocks = (req) => !['GET', 'HEAD'].includes(req.method) && !PREVIEW_POSTS.has(req.path);
 
 /** What the browser may see about the user (no password, no internal fields). */
 function publicAccount(account) {
@@ -120,10 +144,12 @@ function scrubForAccount(value, account, depth = 0) {
 async function loadAccount(req, res, next) {
   if (!req.path.startsWith('/api/') || !req.session || !req.session.user) return next();
   try {
-    const account = await resolveAccount(req.session.user.id);
+    const { signed, account, preview } = await accountForSession(req.session);
     if (!account) return res.status(401).json({ error: 'Not authenticated. Please log in.' });
     req.account = account;
-    req.session.user.role = account.role; // display only: every check reads req.account
+    req.signedAccount = signed;
+    req.session.user.role = signed.role; // display only: every check reads req.account
+    if (preview && previewBlocks(req)) return res.status(403).json({ error: 'This is a preview, so nothing can be changed. Exit the preview first.' });
     return next();
   } catch (err) {
     console.error('Account lookup failed:', err.message);
@@ -157,6 +183,8 @@ module.exports = {
   permsFor,
   accountFrom,
   resolveAccount,
+  accountForSession,
+  previewBlocks,
   publicAccount,
   canSeeBrand,
   brandDecision,

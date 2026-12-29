@@ -10,7 +10,26 @@ import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.direc
 @Component({
   selector: 'app-shell',
   imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet, BrandNotesComponent, SkMotionDirective, SkNavMarkDirective],
+  styles: `
+    .preview-bar {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 1200;
+      display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); box-sizing: border-box;
+      padding: 10px 12px 10px 18px; border-radius: 8px; background: #14323a; color: #ffffff;
+      font-size: 13px; line-height: 18px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+    .preview-bar button {
+      flex: none; padding: 7px 14px; border: 0; border-radius: 6px; background: #ffffff; color: #14323a;
+      font: inherit; font-weight: 600; cursor: pointer;
+    }
+    .preview-bar button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+  `,
   template: `
+    @if (auth.user()?.preview; as preview) {
+      <div class="preview-bar" role="status">
+        <span>You are seeing the dashboard as <b>{{ preview.name }}</b> ({{ previewRole() }}). Nothing can be changed here.</span>
+        <button type="button" (click)="auth.stopPreview()">Exit preview</button>
+      </div>
+    }
     @if (ui.modern() && !ui.presenting()) {
     <!-- Modern look (Dec 2026): a top bar instead of the sidebar. Brand pill, the six brand pages, Present and the user menu (other pages live there). -->
     @for (k of [navTick()]; track k) { <span class="mv-loadbar" aria-hidden="true"></span> }
@@ -47,7 +66,7 @@ import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.direc
             @if (auth.can('upload')) { <a role="menuitem" routerLink="/uploads" routerLinkActive="on">Uploads</a> }
             @if (auth.can('manageUsers')) { <a role="menuitem" routerLink="/users" routerLinkActive="on">Users</a> }
             <a role="menuitem" routerLink="/profile" routerLinkActive="on">Profile and look</a>
-            @if (ui.focusedBrand() && auth.can('deleteData')) { <button type="button" role="menuitem" class="mv-menu-danger" (click)="wipeFocusedBrand()">Delete {{ ui.focusedBrand() }} data…</button> }
+            @if (ui.focusedBrand() && auth.can('deleteData') && auth.can('upload')) { <button type="button" role="menuitem" class="mv-menu-danger" (click)="wipeFocusedBrand()">Delete {{ ui.focusedBrand() }} data…</button> }
             <hr>
             <button type="button" role="menuitem" (click)="auth.logout()">Log out</button>
           </div>
@@ -66,8 +85,8 @@ import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.direc
             @if (auth.user()?.perms?.allBrands) { <option value="">All brands</option> }
             @for (brand of selectableBrands(); track brand) { <option [value]="brand">{{ brand }}</option> }
           </select>
-          @if (ui.focusedBrand() && auth.can('deleteData')) {
-            <!-- Admins only: takes you to the Uploads page with the "Delete brand" confirmation open for this brand. Nothing is deleted by this click. -->
+          @if (ui.focusedBrand() && auth.can('deleteData') && auth.can('upload')) {
+            <!-- Every-brand accounts only: takes you to the Uploads page with the "Delete brand" confirmation open for this brand. Nothing is deleted by this click. -->
             <button type="button" class="brand-wipe-btn" [title]="'Delete all data of ' + ui.focusedBrand() + ' (asks you to confirm first)'" [attr.aria-label]="'Delete all data of ' + ui.focusedBrand()" (click)="wipeFocusedBrand()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
@@ -215,6 +234,12 @@ export class AppShellComponent implements OnInit {
     if (mine && !mine.some((b) => b.toLowerCase() === current.toLowerCase())) return list;
     return [...list, current].sort((a, b) => a.localeCompare(b));
   });
+
+  /** The previewed role's name; a role that is not created yet has none. */
+  previewRole() {
+    const user = this.auth.user();
+    return user?.role === 'preview_role' ? 'new role' : user?.roleLabel || '';
+  }
 
   /** True for a restricted account with no brands ticked. False while the account is still loading. */
   readonly noBrandAssigned = computed(() => {

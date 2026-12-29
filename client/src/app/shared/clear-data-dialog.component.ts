@@ -1,4 +1,5 @@
-import { Component, HostListener, OnInit, computed, input, output, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { AuthService } from '../core/auth.service';
 
 /** Asks which brand's data to delete (or all brands) before anything is removed. */
 @Component({
@@ -9,7 +10,7 @@ import { Component, HostListener, OnInit, computed, input, output, signal } from
         <h2 id="clearDialogTitle">Clear {{ scope() }} data</h2>
         <label class="filter-label" for="clearBrandSelect">Which brand?</label>
         <select id="clearBrandSelect" [value]="choice()" (change)="choice.set(selectValue($event))">
-          <option value="" [selected]="choice() === ''">All brands</option>
+          @if (auth.user()?.perms?.allBrands) { <option value="" [selected]="choice() === ''">All brands</option> }
           @for (brand of options(); track brand) { <option [value]="brand" [selected]="brand === choice()">{{ brand }}</option> }
         </select>
         @if (extraLabel()) {
@@ -26,6 +27,7 @@ import { Component, HostListener, OnInit, computed, input, output, signal } from
   `,
 })
 export class ClearDataDialogComponent implements OnInit {
+  readonly auth = inject(AuthService);
   readonly scope = input.required<string>();
   readonly brands = input.required<string[]>();
   /** Brand to preselect (usually the active brand filter). */

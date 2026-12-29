@@ -395,7 +395,7 @@ export class MonthlyPageComponent {
     const slot = this.undoSlot();
     if (!slot) return;
     try {
-      await this.api.restoreSalesMonth(slot);
+      await this.api.restoreSalesMonth(slot, (slot as { brandName?: string }).brandName || this.brand());
       this.undoSlot.set(null);
       this.setStatus('Restored.', 'success');
       this.ui.refreshLookups();

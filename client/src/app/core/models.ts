@@ -18,6 +18,8 @@ export interface User {
   name?: string;
   brands: string[] | null;
   perms: Perms;
+  /** Set while a Super admin is using "View as": everything else here then describes the previewed person. */
+  preview?: { name: string } | null;
 }
 
 /** One row of GET /api/users. */
@@ -28,6 +30,16 @@ export interface AdminUser {
   name: string;
   brands: string[];
   active: boolean;
+  /** Last day of access (YYYY-MM-DD, Indian time), or '' for no end date. */
+  accessUntil: string;
+}
+
+/** One line of the activity log (GET /api/users/log). */
+export interface AccessLogEntry {
+  at: string;
+  by: string;
+  who: string;
+  what: string;
 }
 
 export interface RoleOption {
@@ -37,6 +49,8 @@ export interface RoleOption {
 
 /** GET /api/users. */
 export interface UsersResponse {
+  /** False for an Admin: the lists below then hold only their own brands' people, and the roles they may give. */
+  superAdmin: boolean;
   users: AdminUser[];
   roles: RoleOption[];
   brands: string[];

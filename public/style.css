@@ -6053,3 +6053,29 @@ html[data-skin="modern"] body { background: transparent; }
 html[data-skin="modern"] .mv-titlebar .ub-compact .ub-btn:not(.disabled) > span { display: none; }
 html[data-skin="modern"] tbody tr { background: transparent !important; }
 html[data-skin="modern"] .manage-months { margin: 16px 24px 0; background: #fff; border: 0; border-radius: 24px; padding: 14px 20px; }
+
+/* ===== Long text (Dec 2026): names, file names and labels stay on ONE line, are cut with "..." at the
+   edge of their box, and show in full on hover (App adds the hover title to any cut text, app-wide).
+   Sentences and help paragraphs still wrap. Add class "fit" (inline) or "fit-line" (own line) anywhere else. ===== */
+.fit, .fit-line,
+.upload-card h3, .upload-last, .ub-small, .ub-panel > strong,
+.topbar-left h1, .topbar-left > div > .muted,
+.card-label, .kpi-note,
+.rank-name, .card-popover-name, .feeder-option span, .brand-picker-item,
+.ad-side-name, .strat-row-title, .profile-facts dd {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  min-width: 0;
+  max-width: 100%;
+}
+.fit { display: inline-block; vertical-align: bottom; }
+.fit-line { display: block; }
+td .fit-line { max-width: 260px; }
+#uploadedTable .fit-line { max-width: 150px; }
+html[data-skin="sleek"] #uploadedTable .fit-line { margin-inline: auto; }
+.upload-card { min-width: 0; }
+.upload-card > * { max-width: 100%; }
+.upload-card > .upload-last { align-self: stretch; }
+.feeder-option span { flex: 1 1 auto; }

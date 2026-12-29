@@ -1,5 +1,5 @@
 /**
- * Run once to create your first admin user:
+ * Run once to create your first Super admin (also restores that account if you are ever locked out):
  *   node db/seed-admin.js
  *
  * Uses .env for Supabase creds and first-admin credentials.
@@ -27,7 +27,7 @@ async function seed() {
   const { data, error } = await supabase
     .from('admin_users')
     .upsert(
-      { email: ADMIN_EMAIL, password: hash, role: 'admin' },
+      { email: ADMIN_EMAIL, password: hash, role: 'super_admin' },
       { onConflict: 'email' }
     )
     .select();
@@ -39,7 +39,7 @@ async function seed() {
 
   console.log('✅  Admin user created / updated:');
   console.log(`   Email:    ${ADMIN_EMAIL}`);
-  console.log(`   Role:     admin`);
+  console.log(`   Role:     super_admin`);
   console.log(`   ID:       ${data[0].id}`);
 }
 

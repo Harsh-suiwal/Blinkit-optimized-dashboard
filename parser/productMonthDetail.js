@@ -10,7 +10,7 @@ const round1 = (n) => Math.round(n * 10) / 10;
 
 /** False only when the flag is on and the user is not an admin. */
 function canSeeProductProfit(adminOnly, user) {
-  return !adminOnly || Boolean(user && user.role === 'admin');
+  return !adminOnly || Boolean(user && (user.role === 'admin' || user.role === 'super_admin'));
 }
 
 /** Product names that have monthly data, biggest revenue first (for the selector). */
