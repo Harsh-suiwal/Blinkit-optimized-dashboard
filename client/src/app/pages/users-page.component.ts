@@ -6,7 +6,7 @@ import { AuthService } from '../core/auth.service';
 import { AccessLogEntry, AdminUser, RoleOption } from '../core/models';
 import { usePageNote } from '../core/page-note';
 
-type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers';
+type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers' | 'stockRules';
 type RolePermsMap = Record<string, Record<PermKey, boolean>>;
 
 interface PermMetaItem {
@@ -23,7 +23,7 @@ interface PermApiResponse {
   permMeta?: PermMetaItem[];
 }
 
-const NO_PERMS: Record<PermKey, boolean> = { allBrands: false, profit: false, upload: false, deleteData: false, download: false, manageUsers: false };
+const NO_PERMS: Record<PermKey, boolean> = { allBrands: false, profit: false, upload: false, deleteData: false, download: false, manageUsers: false, stockRules: false };
 /** Unsaved work on this page, kept in this browser tab while a preview is open (never a password). */
 const DRAFT_KEY = 'usersPageDraft';
 const LOG_PAGE = 20;
@@ -35,6 +35,7 @@ const DEFAULT_PERM_META: PermMetaItem[] = [
   { key: 'deleteData',  label: 'Delete data',      description: 'Delete stored stock, sales, monthly, or campaign data.' },
   { key: 'download',    label: 'Download exports', description: 'Export Excel workbooks.' },
   { key: 'manageUsers', label: 'Manage users',     description: 'Access Users page, manage accounts, and edit role permissions.' },
+  { key: 'stockRules',  label: 'Change city rules', description: 'Cities page: change the healthy stock settings and mark exceptions.' },
 ];
 
 /**

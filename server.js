@@ -66,6 +66,7 @@ const {
 const { pickMonth, filterToMonth } = require('./parser/salesMonth');
 const { combineCityRows, salesBrandSummaries } = require('./parser/citySales');
 const { computeStockHealth, decorateRows, stripHealth, productsNeedingAction } = require('./parser/stockStatus');
+const { buildCityData, fillUnitsSold, restoreReportSold } = require('./parser/cityPlan');
 const { monthSalesView, previousMonthKey } = require('./parser/salesMonthView');
 const { buildBrandOverview } = require('./parser/brandOverview');
 const { parseCostFile } = require('./parser/parseBrandCosts');
@@ -89,6 +90,8 @@ const { createUsersRouter } = require('./routes/users');
 const { createViewAsHandler } = require('./routes/viewAs');
 const { createStrategyRouter } = require('./routes/strategy');
 const { createBrandNotesRouter } = require('./routes/brandNotes');
+const { createCitiesRouter } = require('./routes/cities');
+const { removeBrandRules } = require('./store/cityRules');
 const accounts = require('./store/accounts');
 const authRoutes = require('./routes/auth');
 
@@ -254,6 +257,20 @@ function strategyBrandData(brand, { includeProfit }) {
     return { overview, stockRows, monthInfo, profit, rawMonthly, slots, costs: getBrandCosts(brand), adSpendByMonth: adSpendByMonthFor(brand), campaignStore: loadCampaignStore() };
 }
 app.use('/api/strategy', createStrategyRouter({ getBrandData: strategyBrandData }));
+// Cities screen: supply and demand per product and feeder city (parser/cityPlan.js, rules in store/cityRules.js).
+function cityData(brand, { withProfit }) {
+  const aliases = loadAliases();
+  const latest = loadLatest();
+  const upload = latest && Object.keys(latest.brandUploads).find((b) => sameBrand(b, brand));
+  return buildCityData({
+    slots: slotsFor(brand, PROFIT_PLATFORM),
+    stockRows: latest ? latest.rows.filter((r) => sameBrand(brandOf(r.productName, r.brandName, aliases) || 'Unknown', brand)) : [],
+    stockUpload: upload ? latest.brandUploads[upload] : null,
+    costs: getBrandCosts(brand),
+    withProfit,
+  });
+}
+app.use('/api/cities', createCitiesRouter({ getData: cityData, today: todayDateString }));
 // Brand notes on the Overview page (Supabase table brand_notes, see db/brand-notes.sql).
 app.use('/api/brand-notes', createBrandNotesRouter());
 
@@ -305,18 +322,40 @@ function buildConsolidatedRows(parsedRows, date) {
 //   { date, fileName, rows, brandUploads: { "<Brand>": { date, fileName } } }
 // `date`/`fileName` mirror the most recent upload for older callers.
 async function saveLatest(store) {
-  // stockHealth is computed on every read (loadLatest), so it is never stored.
-  await kv.set(LATEST_KEY, { ...store, rows: stripHealth(store.rows) });
+  // stockHealth and the units sold taken from the sales reports are worked out on every read (loadLatest), so neither is stored.
+  const brandUploads = Object.fromEntries(Object.entries(store.brandUploads || {}).map(([b, { soldFrom, soldTo, ...upload }]) => [b, upload])); // eslint-disable-line no-unused-vars
+  await kv.set(LATEST_KEY, { ...store, brandUploads, rows: restoreReportSold(stripHealth(store.rows)) });
+}
+
+/**
+ * Units sold come from the sales reports for every brand with 30 days of sales per supply city (parser/cityPlan.js), so the
+ * Stock tab, Overview, exports and Cities agree. The brand's upload then says which days (soldFrom, soldTo). Other brands
+ * keep the stock report's own figures.
+ */
+function withSalesUnits(latest) {
+  const aliases = loadAliases();
+  const byBrand = new Map();
+  for (const row of latest.rows) {
+    const brand = brandOf(row.productName, row.brandName, aliases) || 'Unknown';
+    const key = brand.trim().toLowerCase();
+    if (!byBrand.has(key)) byBrand.set(key, { brand, rows: [] });
+    byBrand.get(key).rows.push(row);
+  }
+  for (const { brand, rows } of byBrand.values()) {
+    const range = fillUnitsSold(rows, slotsFor(brand, 'blinkit'));
+    if (!range) continue;
+    const upload = Object.keys(latest.brandUploads).find((b) => sameBrand(b, brand));
+    if (upload) Object.assign(latest.brandUploads[upload], { soldFrom: range.from, soldTo: range.to });
+  }
+  decorateRows(latest.rows);
+  return latest;
 }
 
 // Returns a private copy (small document), or null if nothing is stored.
 function loadLatest() {
   const latest = kv.get(LATEST_KEY);
   if (!latest) return null;
-  if (latest.brandUploads) {
-    decorateRows(latest.rows);
-    return latest;
-  }
+  if (latest.brandUploads) return withSalesUnits(latest);
 
   // Pre-per-brand shape: attribute every row to its brand with the old date/file name.
   // Converted in memory on each read; the next save stores the new shape.
@@ -325,7 +364,7 @@ function loadLatest() {
     r.brandName = r.brandName || 'Unknown';
     brandUploads[r.brandName] = { date: latest.date, fileName: latest.fileName };
   });
-  return { ...latest, rows: decorateRows(latest.rows || []), brandUploads };
+  return withSalesUnits({ ...latest, rows: latest.rows || [], brandUploads });
 }
 
 // --- Upload (upload permission, all brands only) ---------------------------
@@ -492,6 +531,7 @@ app.delete('/api/brand', requirePerm('deleteData'), requirePerm('allBrands'), mu
   removed.campaignRows = await removeCampaignBrandRows(brand);
   campaignTrash.clear();
   Object.assign(removed, await removeBrandCosts(brand, { typed }));
+  await removeBrandRules(brand);
 
   // The same files can be uploaded again, and no saved undo can bring the brand back.
   for (const kind of ['inventory', 'sales', 'salesMonthly', 'campaign']) await clearUploadHashes(kind);

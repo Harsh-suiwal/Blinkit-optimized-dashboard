@@ -50,6 +50,9 @@ function parseSalesRows(filePath) {
       productName: String(r['Product Name'] || '').trim(),
       brandName: normalizeBrand(String(r['Brand Name'] || ''), aliases),
       customerCity: String(r['Customer City'] || 'Unknown').trim(),
+      // Where the order was sent from (Cities screen). Not in every export, so both can be empty.
+      supplyCity: String(r['Supply City'] || '').trim(),
+      supplyState: String(r['Supply State'] || '').trim(),
       quantity: toNumber(r['Quantity']),
       revenue: toNumber(r['Total Gross Bill Amount']),
     }));

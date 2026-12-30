@@ -639,7 +639,10 @@ export class InventoryPageComponent implements OnInit {
   private describeUpdate() {
     const uploads = this.brandUploads();
     const brand = Object.keys(uploads).find((name) => name.toLowerCase() === this.ui.focusedBrand().toLowerCase());
-    if (brand) return `${brand} last updated: ${uploads[brand].date}`;
+    if (brand) {
+      const { date, soldFrom, soldTo } = uploads[brand];
+      return `${brand} last updated: ${date}${soldFrom ? `, units sold from sales ${soldFrom} to ${soldTo}` : ''}`;
+    }
     return this.lastDate() ? `Last updated: ${this.lastDate()}` : 'No report uploaded yet';
   }
 

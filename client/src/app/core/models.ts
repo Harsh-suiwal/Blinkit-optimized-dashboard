@@ -1,4 +1,4 @@
-export type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers';
+export type PermKey = 'allBrands' | 'profit' | 'upload' | 'deleteData' | 'download' | 'manageUsers' | 'stockRules';
 
 export interface Perms {
   allBrands: boolean;
@@ -7,6 +7,8 @@ export interface Perms {
   deleteData: boolean;
   download: boolean;
   manageUsers: boolean;
+  /** Change the settings and exceptions of the Cities page. */
+  stockRules: boolean;
 }
 
 /** From GET /api/me. brands is null when the role sees every brand. */
@@ -91,6 +93,58 @@ export interface BrandUpload {
   fileName: string;
   from?: string | null;  // first / last order date this upload covers
   to?: string | null;
+  soldFrom?: string;     // stock report only: units sold were filled in from the sales reports of these days
+  soldTo?: string;
+}
+
+// ---- Cities page (GET /api/cities) ----
+/** Settings behind "healthy stock"; days, except drop (percent) and min (units in 30 days). */
+export interface CitySettings { lead: number; spare: number; high: number; highFalling: number; drop: number; min: number }
+/** A product and / or city marked by hand. product = CityProduct.id or '' for every product, city '' = every city. */
+export interface CityException {
+  id: string;
+  product: string;
+  city: string;
+  kind: 'ok' | 'order' | 'none' | 'own';
+  low?: number;  // kind 'own': healthy stock in units
+  high?: number;
+  why: string;
+  till: string;  // last day it counts, '' = no end
+  by: string;
+  at: string;
+}
+export interface CityRules {
+  settings: CitySettings;
+  exceptions: CityException[];
+  defaults: CitySettings;
+  limits: Record<keyof CitySettings, [number, number]>;
+}
+/** One product in one feeder city. */
+export interface CityCell {
+  stock: number;
+  incoming: number;
+  sold: [number, number, number]; // units in the last 7, 15 and 30 days
+  days: number[] | null;          // units per day, oldest first; null when they come from the stock report
+  revenue: number | null;         // rupees sold in the same days
+  profit: number | null;          // before ad spend; null = no cost known, or no permission to see profit
+}
+export interface CityProduct { id: string; name: string; price: number | null; cells: Record<string, CityCell> }
+export interface CityData {
+  brand: string;
+  today: string;
+  canEdit: boolean;
+  feeders: string[];
+  soldFrom: 'sales' | 'stock';
+  from: string | null;
+  to: string | null;
+  days: number;
+  missingMonths: string[]; // 'YYYY-MM' of months to upload once more
+  hasSales: boolean;
+  stock: { date: string | null } | null;
+  unknown: { warehouses: string[]; supplyCities: string[] };
+  customers: Record<string, [string, number][]>;
+  products: CityProduct[];
+  rules: CityRules;
 }
 
 /** What the Sales tab is showing: the latest upload, or one chosen month (GET /api/city-performance). */

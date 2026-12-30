@@ -47,6 +47,7 @@ import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.direc
         <a routerLink="/overview" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg>Overview</a>
         <a routerLink="/sales-performance" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16v-5"/><path d="M11 16v-9"/><path d="M16 16v-6"/></svg>Sales</a>
         <a routerLink="/inventory" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9z"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>Stock</a>
+        <a routerLink="/cities" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5 -5.6 -6.5 -10.5a6.5 6.5 0 0 1 13 0c0 4.9 -6.5 10.5 -6.5 10.5z"/><path d="M12 8.5a2 2 0 1 0 0 4a2 2 0 0 0 0 -4"/></svg>Cities</a>
         <a routerLink="/campaign-analysis" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a3 3 0 0 1 0 6"/><path d="M12 8l4.5 -3.8a.9 .9 0 0 1 1.5 .7v12.2a.9 .9 0 0 1 -1.5 .7l-4.5 -3.8h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z"/></svg>Advertising</a>
         <a routerLink="/monthly-comparison" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6 -6l4 4l8 -8"/><path d="M14 7h7v7"/></svg>Trends</a>
         <a routerLink="/reports" routerLinkActive="on" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/></svg>Reports</a>
@@ -97,6 +98,7 @@ import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.direc
         <li><a routerLink="/overview" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1"/><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"/></svg></span><span class="sidebar-label">Overview</span></a></li>
         <li><a routerLink="/sales-performance" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M4 20h14"/></svg></span><span class="sidebar-label">Sales</span></a></li>
         <li><a routerLink="/inventory" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/><path d="M16 5.25l-8 4.5"/></svg></span><span class="sidebar-label">Stock</span></a></li>
+        <li><a routerLink="/cities" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5 -5.6 -6.5 -10.5a6.5 6.5 0 0 1 13 0c0 4.9 -6.5 10.5 -6.5 10.5z"/><path d="M12 8.5a2 2 0 1 0 0 4a2 2 0 0 0 0 -4"/></svg></span><span class="sidebar-label">Cities</span></a></li>
         <li><a routerLink="/campaign-analysis" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a3 3 0 0 1 0 6"/><path d="M10 8v11a1 1 0 0 1 -1 1h-1a1 1 0 0 1 -1 -1v-5"/><path d="M12 8h0l4.524 -3.77a.9 .9 0 0 1 1.476 .692v12.156a.9 .9 0 0 1 -1.476 .692l-4.524 -3.77h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h8"/></svg></span><span class="sidebar-label">Advertising</span></a></li>
         <li><a routerLink="/monthly-comparison" routerLinkActive="active"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.795 21h-6.795a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4"/><path d="M18 14v4h4"/><path d="M18 18m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M15 3v4"/><path d="M7 3v4"/><path d="M3 11h16"/></svg></span><span class="sidebar-label">Trends</span></a></li>
         
@@ -134,7 +136,7 @@ import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.direc
 
     @if (leaderActive()) {
       <div class="shortcut-hint" role="status" aria-live="polite">
-        <strong>Go to:</strong> <kbd>O</kbd> Overview <kbd>S</kbd> Sales <kbd>I</kbd> Stock <kbd>C</kbd> Advertising <kbd>M</kbd> Trends
+        <strong>Go to:</strong> <kbd>O</kbd> Overview <kbd>S</kbd> Sales <kbd>I</kbd> Stock <kbd>T</kbd> Cities <kbd>C</kbd> Advertising <kbd>M</kbd> Trends
       </div>
     }
 
@@ -145,6 +147,7 @@ import { SkMotionDirective, SkNavMarkDirective } from '../shared/sk-motion.direc
           <a routerLink="/overview" routerLinkActive="active">Overview</a>
           <a routerLink="/sales-performance" routerLinkActive="active">Sales</a>
           <a routerLink="/inventory" routerLinkActive="active">Stock</a>
+          <a routerLink="/cities" routerLinkActive="active">Cities</a>
           <a routerLink="/campaign-analysis" routerLinkActive="active">Advertising</a>
           <a routerLink="/monthly-comparison" routerLinkActive="active">Trends</a>
           <a routerLink="/strategy" routerLinkActive="active">Strategy</a>
@@ -367,6 +370,7 @@ export class AppShellComponent implements OnInit {
       const routes: Record<string, string> = {
         o: '/overview',
         i: '/inventory',
+        t: '/cities',
         s: '/sales-performance',
         m: '/monthly-comparison',
         c: '/campaign-analysis',

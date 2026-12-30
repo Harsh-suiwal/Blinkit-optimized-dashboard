@@ -49,6 +49,7 @@ import {
   UploadUndoResult,
   BrandReport,
   BrandNote,
+  CityData, CityException, CityRules, CitySettings,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -83,6 +84,24 @@ export class ApiService {
   /** Super admin only: see the dashboard as a user, or with settings that are not saved; { stop: true } ends it. */
   viewAs(body: { userId: string } | { draft: { name: string; role: string; perms?: Record<string, boolean>; brands: string[] } } | { stop: true }) {
     return this.post<{ ok: boolean }>('/api/view-as', body);
+  }
+
+  /** Cities page: stock and daily sales per product and feeder city, with the brand's rules. */
+  cities(brand: string) {
+    return this.get<CityData>(`/api/cities?brand=${encodeURIComponent(brand)}`);
+  }
+
+  /** null puts every setting back to its default. */
+  saveCitySettings(brand: string, settings: Partial<CitySettings> | null) {
+    return this.call(this.http.put<{ ok: boolean; rules: CityRules }>('/api/cities/settings', { brand, settings }), '/api/cities/settings');
+  }
+
+  addCityException(brand: string, exception: Partial<CityException>) {
+    return this.post<{ ok: boolean; rules: CityRules }>('/api/cities/exceptions', { brand, exception });
+  }
+
+  removeCityException(brand: string, id: string) {
+    return this.delete<{ ok: boolean; rules: CityRules }>(`/api/cities/exceptions/${encodeURIComponent(id)}?brand=${encodeURIComponent(brand)}`);
   }
 
   /** Activity log, newest first (Super admin only). */

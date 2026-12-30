@@ -4,6 +4,7 @@
 // as { slots: [...] }, one slot per (brand, platform, month). An upload replaces only the
 // (brand, platform, month) slots it contains; everything else stays. `platform` is
 // 'blinkit' today; Zepto / Flipkart Minutes uploads will add their own slots later.
+// A slot also keeps units per product, supply city and day (`products[].supply`, `supplyTo`) for the Cities screen.
 // Blinkit's month export also carries the 1st of the NEXT month. Those spill-over rows never become a month of
 // their own and never replace one (keepableSlots); a month that an older version overwrote with them is ignored
 // until it is uploaded again (withoutLeftovers), so no page can show "1-1 Oct".
@@ -69,6 +70,12 @@ function finishDays(days) {
   return Array.from(days, ([day, t]) => [day, round2(t.revenue), t.units, t.orderIds.size]).sort((a, b) => a[0] - b[0]);
 }
 
+/** "Vadodara|Gujarat" -> { city, state } */
+function placeOf(place) {
+  const cut = place.lastIndexOf('|');
+  return { city: place.slice(0, cut), state: place.slice(cut + 1) };
+}
+
 function finishTotals(t) {
   const orderCount = t.orderIds.size;
   return {
@@ -94,7 +101,7 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
     const brandName = row.brandName || 'Unknown';
     const key = `${brandKey(brandName)}|${monthKey}`;
     if (!groups.has(key)) {
-      groups.set(key, { brandName, monthKey, from: day, to: day, totals: newTotals(), cities: new Map(), days: new Map(), products: new Map(), productCities: new Map(), productDays: new Map() });
+      groups.set(key, { brandName, monthKey, from: day, to: day, totals: newTotals(), cities: new Map(), days: new Map(), products: new Map(), productCities: new Map(), productDays: new Map(), productSupply: new Map(), supplyTo: new Map() });
     }
     const g = groups.get(key);
     if (day < g.from) g.from = day;
@@ -110,6 +117,17 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
       if (!g.productDays.has(row.productName)) g.productDays.set(row.productName, new Map());
       addToDay(g.productDays.get(row.productName), date.d, row);
       // The same product in each city: orders are the orders that contain the product, as in the product totals.
+      // The same product per day in each supply city (where the order was sent from), for the Cities screen.
+      if (row.supplyCity) {
+        const place = `${row.supplyCity}|${row.supplyState || ''}`;
+        if (!g.productSupply.has(row.productName)) g.productSupply.set(row.productName, new Map());
+        const byPlace = g.productSupply.get(row.productName);
+        if (!byPlace.has(place)) byPlace.set(place, new Map());
+        addToDay(byPlace.get(place), date.d, row);
+        if (!g.supplyTo.has(place)) g.supplyTo.set(place, new Map());
+        const to = g.supplyTo.get(place);
+        to.set(city, (to.get(city) || 0) + row.quantity);
+      }
       if (!g.productCities.has(row.productName)) g.productCities.set(row.productName, new Map());
       const byCity = g.productCities.get(row.productName);
       if (!byCity.has(city)) byCity.set(city, newTotals());
@@ -131,6 +149,7 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
       return {
         productName, revenue: f.revenue, units: f.units, orderCount: f.orderCount, cities: productCities,
         days: finishDays(g.productDays.get(productName)),
+        ...(g.supplyTo.size ? { supply: Array.from(g.productSupply.get(productName) || [], ([place, days]) => ({ ...placeOf(place), days: finishDays(days) })) } : {}),
       };
     }).sort((a, b) => b.revenue - a.revenue);
     return {
@@ -145,6 +164,9 @@ function buildMonthSlots(salesRows, fileName, uploadedAt, platform = DEFAULT_PLA
       days: finishDays(g.days),
       cities,
       products,
+      // Which customer cities each supply city sent units to. Absent = this report had no Supply City column, or the
+      // month was uploaded before it was kept: upload that month's sales report again to fill it in.
+      ...(g.supplyTo.size ? { supplyTo: Array.from(g.supplyTo, ([place, to]) => ({ ...placeOf(place), to: Array.from(to).sort((a, b) => b[1] - a[1]) })) } : {}),
     };
   }).sort((a, b) => a.monthKey.localeCompare(b.monthKey) || a.brandName.localeCompare(b.brandName));
 
@@ -396,6 +418,9 @@ function validSlot(slot) {
   const days = (r) => (Array.isArray(r.days)
     ? { days: r.days.filter((d) => Array.isArray(d) && d[0] >= 1 && d[0] <= 31).map((d) => [num(d[0]), num(d[1]), num(d[2]), num(d[3])]) }
     : {});
+  // The same for the supply cities of the Cities screen.
+  const place = (r) => ({ city: String(r.city), state: String(r.state || '') });
+  const places = (list) => list.filter((r) => r && typeof r.city === 'string');
   return {
     brandName: slot.brandName.trim(),
     platform: typeof slot.platform === 'string' && PLATFORM_RE.test(slot.platform) ? slot.platform : DEFAULT_PLATFORM,
@@ -420,7 +445,11 @@ function validSlot(slot) {
         ? { cities: p.cities.filter((c) => c && typeof c.city === 'string').map((c) => ({ city: c.city, ...metrics(c) })) }
         : {}),
       ...days(p),
+      ...(Array.isArray(p.supply) ? { supply: places(p.supply).map((r) => ({ ...place(r), days: days(r).days || [] })) } : {}),
     })),
+    ...(Array.isArray(slot.supplyTo)
+      ? { supplyTo: places(slot.supplyTo).map((r) => ({ ...place(r), to: (Array.isArray(r.to) ? r.to : []).filter((t) => Array.isArray(t)).map((t) => [String(t[0]), num(t[1])]) })) }
+      : {}),
   };
 }
 

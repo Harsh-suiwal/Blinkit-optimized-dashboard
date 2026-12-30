@@ -2,3 +2,5 @@
 @import '../../public/style.css';
 /* Sleek look (Dec 2026): only what Sleek changes on top of the Pro look. */
 @import '../../public/sleek.css';
+/* The Cities page, in every look. */
+@import '../../public/cities.css';

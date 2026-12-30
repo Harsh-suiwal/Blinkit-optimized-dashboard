@@ -25,6 +25,8 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'overview' },
       { path: 'overview', component: BrandOverviewPageComponent },
       { path: 'inventory', component: InventoryPageComponent },
+      // Loaded when it is opened: the India map is only used here.
+      { path: 'cities', loadComponent: () => import('./pages/cities/cities-page.component').then((m) => m.CitiesPageComponent) },
       { path: 'sales-performance', component: SalesPageComponent },
       { path: 'monthly-comparison', component: MonthlyPageComponent },
       { path: 'profile', component: ProfilePageComponent, canActivate: [notWhilePresentingGuard] },

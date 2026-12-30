@@ -9,6 +9,7 @@
  *   deleteData   deletes stored data (stock, sales, monthly sales, campaigns, a brand).
  *   download     downloads Excel exports.
  *   manageUsers  the Users page: create users, set passwords, roles, brand ticks, active flag, role permissions.
+ *   stockRules   changes the healthy stock settings and exceptions of the Cities page (everyone else only sees them).
  * A role name that is not in this table gets no access at all (fails closed).
  *
  * Super admin and Admin (Dec 2026):
@@ -24,11 +25,11 @@ const ROLE_PERMISSIONS_KEY = 'rolePermissions';
 const SUPER_ADMIN = 'super_admin';
 
 const ROLES = {
-  super_admin:    { allBrands: true,  profit: true,  upload: true,  deleteData: true,  download: true, manageUsers: true  },
-  admin:          { allBrands: false, profit: true,  upload: false, deleteData: true,  download: true, manageUsers: true  },
-  moderator:      { allBrands: true,  profit: true,  upload: true,  deleteData: false, download: true, manageUsers: false },
-  ecom_manager:   { allBrands: false, profit: true,  upload: false, deleteData: false, download: true, manageUsers: false },
-  ecom_executive: { allBrands: false, profit: false, upload: false, deleteData: false, download: true, manageUsers: false },
+  super_admin:    { allBrands: true,  profit: true,  upload: true,  deleteData: true,  download: true, manageUsers: true,  stockRules: true  },
+  admin:          { allBrands: false, profit: true,  upload: false, deleteData: true,  download: true, manageUsers: true,  stockRules: true  },
+  moderator:      { allBrands: true,  profit: true,  upload: true,  deleteData: false, download: true, manageUsers: false, stockRules: true  },
+  ecom_manager:   { allBrands: false, profit: true,  upload: false, deleteData: false, download: true, manageUsers: false, stockRules: true  },
+  ecom_executive: { allBrands: false, profit: false, upload: false, deleteData: false, download: true, manageUsers: false, stockRules: false },
 };
 
 const ROLE_LABELS = {
@@ -42,7 +43,7 @@ const ROLE_LABELS = {
 const BUILT_IN_ROLES = Object.keys(ROLES);
 const ROLE_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
 
-const PERM_KEYS = ['allBrands', 'profit', 'upload', 'deleteData', 'download', 'manageUsers'];
+const PERM_KEYS = ['allBrands', 'profit', 'upload', 'deleteData', 'download', 'manageUsers', 'stockRules'];
 
 const PERM_META = [
   { key: 'allBrands',   label: 'All brands',       description: 'See every brand; when off, restricted to ticked brands only.' },
@@ -51,6 +52,7 @@ const PERM_META = [
   { key: 'deleteData',  label: 'Delete data',      description: 'Delete stored stock, sales, monthly, or campaign data.' },
   { key: 'download',    label: 'Download exports', description: 'Export Excel workbooks.' },
   { key: 'manageUsers', label: 'Manage users',     description: 'Access Users page, manage accounts, and edit role permissions.' },
+  { key: 'stockRules',  label: 'Change city rules', description: 'Cities page: change the healthy stock settings and mark exceptions.' },
 ];
 
 function readStore() {
